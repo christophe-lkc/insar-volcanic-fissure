@@ -1,0 +1,23 @@
+__pycache__/
+*.pyc
+
+# Outputs
+RF_*/
+*.pkl
+*.tiff
+*.tif
+*.pdf
+*.png
+*.csv
+!requirements.txt
+
+# Data (not distributed with this repo)
+*.npy
+
+# Logs
+*.log
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store

@@ -1,0 +1,192 @@
+================================================================================
+DATASET ANALYSIS : dataset.npy
+================================================================================
+
+Loading...
+  268 interferograms loaded
+
+ENTRY STRUCTURE:
+  Keys: ['unwrapped', 'coh', 'mask', 'height', 'width', 'satellite', 'interferogram', 'crs', 'crs_wkt', 'orbit_pass', 'header', 'bounding_box', 'pixel_size', 'los', 'lambda', 'group', 'detrend', 'wrapped', 'shapes', 'geometry_type', 'date', '_match_type']
+  Number of keys : 22
+
+DATA TYPES AND SIZES:
+  unwrapped       : (747, 1107)     float32    3.31 MB/image
+  wrapped         : (747, 1107)     float32    3.31 MB/image
+  coh             : (747, 1107)     float32    3.31 MB/image
+  mask            : (747, 1107)     float32    3.31 MB/image
+
+GLOBAL STATISTICS:
+  Total dataset size : 16.37 GB
+  Average size/image : 61.08 MB
+
+DISTRIBUTION BY SATELLITE:
+  ALOS2      :   24 images (  9.0%)
+  ASAR       :   81 images ( 30.2%)
+  CSK        :   42 images ( 15.7%)
+  PAZ        :    4 images (  1.5%)
+  RS1        :   10 images (  3.7%)
+  RS2        :   10 images (  3.7%)
+  S1         :   81 images ( 30.2%)
+  TSX        :   16 images (  6.0%)
+
+DISTRIBUTION BY ORBITAL PASS:
+  Asc        :  136 images ( 50.7%)
+  Dsc        :  123 images ( 45.9%)
+  None       :    9 images (  3.4%)
+
+DISTRIBUTION BY ERUPTION DATE:
+  2000-02-13   :    1 images (  0.4%) [RS1]
+                  Groups : 2000_02
+  2000-06-23   :    2 images (  0.7%) [RS1]
+                  Groups : 2000_06
+  2000-10-12   :    4 images (  1.5%) [RS1]
+                  Groups : 2000_10
+  2001-03-27   :    1 images (  0.4%) [RS1]
+                  Groups : 2001_03
+  2002-01-05   :    2 images (  0.7%) [RS1]
+                  Groups : 2002_01
+  2003-08-22   :    6 images (  2.2%) [ASAR]
+                  Groups : 2003_08
+  2003-09-30   :    4 images (  1.5%) [ASAR]
+                  Groups : 2003_09
+  2004-01-08   :    4 images (  1.5%) [ASAR]
+                  Groups : 2004_01
+  2004-05-02   :    4 images (  1.5%) [ASAR]
+                  Groups : 2004_05
+  2004-08-12   :    4 images (  1.5%) [ASAR]
+                  Groups : 2004_08
+  2005-02-17   :    4 images (  1.5%) [ASAR]
+                  Groups : 2005_02
+  2005-10-04   :    6 images (  2.2%) [ASAR]
+                  Groups : 2005_10
+  2005-11-29   :    6 images (  2.2%) [ASAR]
+                  Groups : 2005_11
+  2006-07-20   :    4 images (  1.5%) [ASAR]
+                  Groups : 2006_07
+  2006-08-30   :    2 images (  0.7%) [ASAR]
+                  Groups : 2006_08
+  2007-02-18   :    4 images (  1.5%) [ASAR]
+                  Groups : 2007_02
+  2008-09-21   :   15 images (  5.6%) [ASAR]
+                  Groups : 2008_09
+  2008-11-27   :    6 images (  2.2%) [ASAR]
+                  Groups : 2008_11
+  2009-11-05   :    4 images (  1.5%) [ASAR]
+                  Groups : 2009_11
+  2009-12-14   :    4 images (  1.5%) [ASAR]
+                  Groups : 2009_12
+  2010-01-02   :    4 images (  1.5%) [ASAR]
+                  Groups : 2010_01
+  2010-10-14   :    4 images (  1.5%) [TSX]
+                  Groups : 2010_10
+  2010-12-09   :    4 images (  1.5%) [RS2]
+                  Groups : 2010_12
+  2014-06-20   :    8 images (  3.0%) [CSK, TSX]
+                  Groups : 2014_06
+  2015-02-04   :   20 images (  7.5%) [ALOS2, CSK, RS2, TSX]
+                  Groups : 2015_02
+  2015-05-17   :   19 images (  7.1%) [ALOS2, CSK, RS2, S1, TSX]
+                  Groups : 2015_05
+  2015-07-31   :    6 images (  2.2%) [CSK, S1]
+                  Groups : 2015_07
+  2015-08-24   :   13 images (  4.9%) [ALOS2, CSK, S1]
+                  Groups : 2015_08
+  2016-05-26   :    4 images (  1.5%) [CSK, S1]
+                  Groups : 2016_05
+  2016-09-11   :    9 images (  3.4%) [CSK, S1]
+                  Groups : 2016_09
+  2017-01-31   :   12 images (  4.5%) [CSK, S1]
+                  Groups : 2017_01
+  2017-07-13   :    8 images (  3.0%) [CSK, S1]
+                  Groups : 2017_07
+  2018-04-03   :    6 images (  2.2%) [S1]
+                  Groups : 2018_04_03
+  2018-04-27   :    4 images (  1.5%) [S1]
+                  Groups : 2018_04_27
+  2018-07-12   :    4 images (  1.5%) [S1]
+                  Groups : 2018_07
+  2018-09-15   :    4 images (  1.5%) [S1]
+                  Groups : 2018_09
+  2019-02-18   :    4 images (  1.5%) [S1]
+                  Groups : 2019_02
+  2019-06-11   :    4 images (  1.5%) [S1]
+                  Groups : 2019_06
+  2019-07-29   :    4 images (  1.5%) [S1]
+                  Groups : 2019_07
+  2019-08-11   :   13 images (  4.9%) [ALOS2, S1]
+                  Groups : 2019_08
+  2019-10-25   :    4 images (  1.5%) [S1]
+                  Groups : 2019_10
+  2020-02-10   :    6 images (  2.2%) [S1, TSX]
+                  Groups : 2020_02
+  2020-04-02   :    5 images (  1.9%) [S1]
+                  Groups : 2020_04
+  2021-04-09   :    4 images (  1.5%) [S1]
+                  Groups : 2021_04
+  2021-12-21   :    8 images (  3.0%) [PAZ, S1]
+                  Groups : 2021_12
+
+PHASE STATISTICS (UNWRAPPED):
+  Unwrapped min/max  : -564.05 / 713.40 cm
+                       (-89.77 / 113.54 cycles)
+  Unwrapped mean/std : -5.64 ± 100.32 cm
+  Percentiles 25/50/75 : -9.60 / -0.36 / 4.93 cm
+
+PHASE STATISTICS (WRAPPED):
+  Wrapped min/max  : -3.14 / 3.14 rad
+                       (-0.50 / 0.50 cycles)
+  Wrapped mean/std : 0.00 ± 1.74 rad
+  Percentiles 25/50/75 : -1.44 / 0.00 / 1.45 rad
+
+COHERENCE STATISTICS:
+  Min/max            : 0.0000 / 1.0000
+  Mean/std           : 0.6865 ± 0.2724
+  Percentiles 25/50/75 : 0.5098 / 0.7647 / 0.9176
+  Average NaN rate  : 26.82%
+
+NUMBER OF FISSURES DETECTED BY ERUPTION DATE:
+  2000-02-13   :   1 images, mean fissures = 1.00 ± 0.00 (total = 1), groups = 2000_02
+  2000-06-23   :   2 images, mean fissures = 2.00 ± 0.00 (total = 4), groups = 2000_06
+  2000-10-12   :   4 images, mean fissures = 1.00 ± 0.00 (total = 4), groups = 2000_10
+  2001-03-27   :   1 images, mean fissures = 1.00 ± 0.00 (total = 1), groups = 2001_03
+  2002-01-05   :   2 images, mean fissures = 1.00 ± 0.00 (total = 2), groups = 2002_01
+  2003-08-22   :   6 images, mean fissures = 3.00 ± 0.00 (total = 18), groups = 2003_08
+  2003-09-30   :   4 images, mean fissures = 1.00 ± 0.00 (total = 4), groups = 2003_09
+  2004-01-08   :   4 images, mean fissures = 1.00 ± 0.00 (total = 4), groups = 2004_01
+  2004-05-02   :   4 images, mean fissures = 3.00 ± 0.00 (total = 12), groups = 2004_05
+  2004-08-12   :   4 images, mean fissures = 1.00 ± 0.00 (total = 4), groups = 2004_08
+  2005-02-17   :   4 images, mean fissures = 2.00 ± 0.00 (total = 8), groups = 2005_02
+  2005-10-04   :   6 images, mean fissures = 1.00 ± 0.00 (total = 6), groups = 2005_10
+  2005-11-29   :   6 images, mean fissures = 1.00 ± 0.00 (total = 6), groups = 2005_11
+  2006-07-20   :   4 images, mean fissures = 2.00 ± 0.00 (total = 8), groups = 2006_07
+  2006-08-30   :   2 images, mean fissures = 1.00 ± 0.00 (total = 2), groups = 2006_08
+  2007-02-18   :   4 images, mean fissures = 1.00 ± 0.00 (total = 4), groups = 2007_02
+  2008-09-21   :  15 images, mean fissures = 1.00 ± 0.00 (total = 15), groups = 2008_09
+  2008-11-27   :   6 images, mean fissures = 1.00 ± 0.00 (total = 6), groups = 2008_11
+  2009-11-05   :   4 images, mean fissures = 1.00 ± 0.00 (total = 4), groups = 2009_11
+  2009-12-14   :   4 images, mean fissures = 1.00 ± 0.00 (total = 4), groups = 2009_12
+  2010-01-02   :   4 images, mean fissures = 1.00 ± 0.00 (total = 4), groups = 2010_01
+  2010-10-14   :   4 images, mean fissures = 1.00 ± 0.00 (total = 4), groups = 2010_10
+  2010-12-09   :   4 images, mean fissures = 1.00 ± 0.00 (total = 4), groups = 2010_12
+  2014-06-20   :   8 images, mean fissures = 2.00 ± 0.00 (total = 16), groups = 2014_06
+  2015-02-04   :  20 images, mean fissures = 1.00 ± 0.00 (total = 20), groups = 2015_02
+  2015-05-17   :  19 images, mean fissures = 3.00 ± 0.00 (total = 57), groups = 2015_05
+  2015-07-31   :   6 images, mean fissures = 3.00 ± 0.00 (total = 18), groups = 2015_07
+  2015-08-24   :  13 images, mean fissures = 2.00 ± 0.00 (total = 26), groups = 2015_08
+  2016-05-26   :   4 images, mean fissures = 1.00 ± 0.00 (total = 4), groups = 2016_05
+  2016-09-11   :   9 images, mean fissures = 1.00 ± 0.00 (total = 9), groups = 2016_09
+  2017-01-31   :  12 images, mean fissures = 2.00 ± 0.00 (total = 24), groups = 2017_01
+  2017-07-13   :   8 images, mean fissures = 1.00 ± 0.00 (total = 8), groups = 2017_07
+  2018-04-03   :   6 images, mean fissures = 1.00 ± 0.00 (total = 6), groups = 2018_04_03
+  2018-04-27   :   4 images, mean fissures = 2.00 ± 0.00 (total = 8), groups = 2018_04_27
+  2018-07-12   :   4 images, mean fissures = 1.00 ± 0.00 (total = 4), groups = 2018_07
+  2018-09-15   :   4 images, mean fissures = 1.00 ± 0.00 (total = 4), groups = 2018_09
+  2019-02-18   :   4 images, mean fissures = 2.00 ± 0.00 (total = 8), groups = 2019_02
+  2019-06-11   :   4 images, mean fissures = 3.00 ± 0.00 (total = 12), groups = 2019_06
+  2019-07-29   :   4 images, mean fissures = 1.00 ± 0.00 (total = 4), groups = 2019_07
+  2019-08-11   :  13 images, mean fissures = 2.00 ± 0.00 (total = 26), groups = 2019_08
+  2019-10-25   :   4 images, mean fissures = 1.00 ± 0.00 (total = 4), groups = 2019_10
+  2020-02-10   :   6 images, mean fissures = 3.00 ± 0.00 (total = 18), groups = 2020_02
+  2020-04-02   :   5 images, mean fissures = 1.00 ± 0.00 (total = 5), groups = 2020_04
+  2021-04-09   :   4 images, mean fissures = 2.00 ± 0.00 (total = 8), groups = 2021_04
+  2021-12-21   :   8 images, mean fissures = 1.00 ± 0.00 (total = 8), groups = 2021_12

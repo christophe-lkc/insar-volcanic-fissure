@@ -1,0 +1,13 @@
+numpy
+pandas
+scipy
+scikit-learn
+matplotlib
+seaborn
+rasterio
+shapely
+pyproj
+contextily
+affine
+joblib
+matplotlib-scalebar

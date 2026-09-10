@@ -1,8 +1,8 @@
-# InSAR Fissure Detection — Random Forest
+# InSAR Fissure Detection - Random Forest
 
-Code accompanying a submission to **IEEE Geoscience and Remote Sensing Letters (GRSL)**. It trains a Random Forest classifier to detect ground fissures/surface openings from InSAR interferograms (wrapped/unwrapped phase + coherence), evaluated per-satellite with leave-one-group-out cross-validation and blind tests on held-out interferograms. It also includes a robustness analysis that injects synthetic phase-unwrapping errors to measure how detection performance degrades under localized phase jumps.
+A Random Forest classifier to detect ground fissures/surface openings from InSAR interferograms (wrapped/unwrapped phase + coherence), evaluated per-satellite with leave-one-group-out cross-validation and blind tests on held-out interferograms. It also includes a robustness analysis that injects synthetic phase-unwrapping errors to measure how detection performance degrades under localized phase jumps.
 
-> This repository contains code only. The InSAR dataset used in the paper is not distributed here.
+> This repository contains code only. The InSAR dataset is not distributed here.
 
 ## Pipeline overview
 
@@ -16,8 +16,8 @@ Entry point: [`main.py`](main.py). For each satellite group defined in `SAT_GROU
 
 A module-level flag, `RUN_ROBUSTNESS` (top of the script), toggles an additional step appended to each blind test:
 
-- **`RUN_ROBUSTNESS = False`** — standard pipeline only (steps 1–5 above).
-- **`RUN_ROBUSTNESS = True`** — additionally perturbs a fraction of the blind-test tiles with synthetic phase jumps (`utils/perturbation.py`, `utils/robustness_analysis.py`) at increasing amplitudes, reuses the trained CV models, and plots the resulting degradation curve (IoU / detection rate vs. jump amplitude).
+- **`RUN_ROBUSTNESS = False`** - standard pipeline only (steps 1-5 above).
+- **`RUN_ROBUSTNESS = True`** - additionally applies a constant phase jump to the entire blind-test map at increasing amplitudes (`utils/perturbation.py`, `utils/robustness_analysis.py`), runs inference on the same tiles (a fixed fraction, `ROBUSTNESS_FRACTION`, default 1.0 = full coverage) with the trained CV models, and plots the resulting degradation curve (IoU / detection rate vs. jump amplitude).
 
 ## Module map (`utils/`)
 
@@ -29,7 +29,7 @@ A module-level flag, `RUN_ROBUSTNESS` (top of the script), toggles an additional
 | `train_cv.py` | Random Forest training with leave-one-group-out cross-validation |
 | `postprocess.py` | Feature importance ranking; spatial validation against ground-truth fissures (IoU, Hausdorff distance, detection/false-alarm rates) |
 | `metrics.py` | Aggregates CV and spatial metrics across blind tests and satellites; exports summary tables |
-| `perturbation.py` | Synthetic phase-unwrapping error injection (random or spatially clustered) for robustness testing |
+| `perturbation.py` | Applies a uniform synthetic phase jump to the full unwrapped map and draws a random tile subsample, for robustness testing |
 | `robustness_analysis.py` | Orchestrates the perturbation sweep and plots dose-response curves |
 | `tiff.py` | Reconstruct georeferenced raster predictions from tile-level outputs |
 | `custom_plot.py` | All figure generation (CV metrics, InSAR/inference maps, IoU overlays, cross-satellite comparisons) |
@@ -51,7 +51,7 @@ Set `data_path` at the top of `main.py` to your dataset file, choose `RUN_ROBUST
 python main.py
 ```
 
-Outputs (per-satellite metrics, figures, rasters, summary CSVs/JSON) are written to `RF_{TILE_SIZE}_{TILE_CENTRAL}_ratio{RATIO}_dataset_cropped_robustness_cluster/`.
+Outputs (per-satellite metrics, figures, rasters, summary CSVs/JSON) are written to `Output/RF_{TILE_SIZE}_{TILE_CENTRAL}_ratio{RATIO}_robustness{RUN_ROBUSTNESS}_jump{ROBUSTNESS_JUMP_LAMBDAS}_fraction{ROBUSTNESS_FRACTION}/`.
 
 ## Data format
 

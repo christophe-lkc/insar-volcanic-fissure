@@ -1,21 +1,21 @@
 """
-Adaptateur : charge le dataset unique (dataset_cropped.npy) et produit
-(results, meta) exactement compatibles avec le pipeline RF existant
+Adapter: loads the unique dataset (dataset_cropped.npy) and produces
+(results, meta) exactly compatible with the existing RF pipeline
 (filter_data, extract_tiles, compute_global_extent, custom_plot, postprocess...).
 
-Usage :
+Usage:
     from utils.dataset_adapter import InSARDataLoader
     loader = InSARDataLoader("dataset_cropped.npy", seed=42)
     results, meta = loader.load()
 
-Structure produite :
-- results[i] : dict avec date, satellite, interferogram, wrapped (1,H,W),
-  unwrapped (1,H,W), coh, mask, fissures (géométries shapely),
+Produced structure:
+- results[i]: dict with date, satellite, interferogram, wrapped (1,H,W),
+  unwrapped (1,H,W), coh, mask, fissures (shapely geometries),
   meta {transform, crs, bounds, pass, height, width, los, lambda,
         detrend, image_group, resolution, ...},
   nb_fissures, fissures_length_m
-- meta : DataFrame indexé 0..n-1 (aligné avec results) avec les colonnes
-  attendues : date, satellite, interferogram, pass, los_angle_deg, height,
+- meta: DataFrame indexed 0..n-1 (aligned with results) with expected columns:
+  date, satellite, interferogram, pass, los_angle_deg, height,
   width, nb_fissures, fissures_length_m, resolution, wavelength, detrend,
   smooth, old_erupt_rmv, shifted, pass_detail, lambda, image_group, crs
 """
@@ -33,7 +33,7 @@ from shapely.geometry import LineString, Polygon
 
 
 class InSARDataLoader:
-    """DataLoader pour le dataset unique .npy (dict {i: entry})."""
+    """DataLoader for the unique .npy dataset (dict {i: entry})."""
 
     def __init__(self, data_path: str, seed: Optional[int] = None, verbose: int = 0):
         self.data_path = data_path
@@ -44,13 +44,13 @@ class InSARDataLoader:
             random.seed(seed)
             np.random.seed(seed)
 
-        print(f"Chargement des données depuis: {data_path}")
+        print(f"Loading data from: {data_path}")
         self.data = np.load(data_path, allow_pickle=True).item()
-        print(f"✓ Données chargées: {len(self.data)} interférogrammes")
+        print(f"Data loaded: {len(self.data)} interferograms")
 
-        # Pré-construire tous les results + le DataFrame meta
+        # Pre-build all results + meta DataFrame
         self._all_results, self.df = self._build_results_and_meta()
-        print(f"✓ DataFrame généré: {len(self.df)} interférogrammes")
+        print(f"DataFrame generated: {len(self.df)} interferograms")
 
         if verbose > 0:
             self._print_dataset_summary()
@@ -60,7 +60,7 @@ class InSARDataLoader:
     # ------------------------------------------------------------------
     @staticmethod
     def _shapes_to_shapely(entry):
-        """Convertit entry['shapes'] (arrays Nx2) en géométries shapely."""
+        """Converts entry['shapes'] (Nx2 arrays) to shapely geometries."""
         shapes = entry.get("shapes")
         if shapes is None:
             return []
@@ -84,7 +84,7 @@ class InSARDataLoader:
 
     @staticmethod
     def _make_transform_and_bounds(entry):
-        """Construit l'Affine (origin haut-gauche, dy négatif) et la BoundingBox."""
+        """Constructs the Affine transform (origin top-left, negative dy) and BoundingBox."""
         xmin, ymin, xmax, ymax = entry["bounding_box"]
         dx, dy = entry["pixel_size"]
         transform = Affine(abs(dx), 0.0, xmin,
@@ -94,7 +94,7 @@ class InSARDataLoader:
 
     @staticmethod
     def _make_crs(entry):
-        """CRS rasterio depuis 'crs' (EPSG:xxxx) ou 'crs_wkt'."""
+        """Rasterio CRS from 'crs' (EPSG:xxxx) or 'crs_wkt'."""
         crs = entry.get("crs")
         if crs:
             try:
@@ -107,11 +107,11 @@ class InSARDataLoader:
                 return CRS.from_wkt(wkt)
             except Exception:
                 pass
-        return CRS.from_epsg(32740)  # défaut Réunion UTM 40S
+        return CRS.from_epsg(32740)  # default Reunion UTM 40S
 
     @staticmethod
     def _normalize_los(entry):
-        """LOS -> liste de listes [[e, n, u], ...] (format attendu : los[0][2])."""
+        """LOS -> list of lists [[e, n, u], ...] (expected format: los[0][2])."""
         los = entry.get("los")
         if los is None:
             return []
@@ -124,7 +124,7 @@ class InSARDataLoader:
 
     @staticmethod
     def _normalize_pass(entry):
-        """'Asc'/'Dsc' -> 'ASC'/'DSC' (format du pipeline d'origine)."""
+        """'Asc'/'Dsc' -> 'ASC'/'DSC' (original pipeline format)."""
         p = entry.get("orbit_pass")
         if p is None:
             return None
@@ -137,7 +137,7 @@ class InSARDataLoader:
 
     @staticmethod
     def _image_group(entry):
-        """Groupe d'acquisition : header ('S1 S6 ASC') sinon satellite+pass."""
+        """Acquisition group: header ('S1 S6 ASC') else satellite+pass."""
         header = entry.get("header")
         if header:
             return str(header).strip()
@@ -146,7 +146,7 @@ class InSARDataLoader:
         return f"{sat}_{op}"
 
     # ------------------------------------------------------------------
-    # Construction results + meta
+    # Building results + meta
     # ------------------------------------------------------------------
     def _build_results_and_meta(self):
         results, rows = [], []
@@ -164,7 +164,7 @@ class InSARDataLoader:
             pass_type = self._normalize_pass(entry)
             image_group = self._image_group(entry)
 
-            # Date : fissure match, sinon dérivée du group 'YYYY_MM[_DD]'
+            # Date: fissure match, else derived from group 'YYYY_MM[_DD]'
             date_str = entry.get("date")
             if date_str:
                 date = pd.to_datetime(str(date_str))
@@ -173,7 +173,7 @@ class InSARDataLoader:
                 parts = g.split("_")[:3] + ["01", "01"]
                 date = pd.to_datetime("-".join(parts[:3]))
 
-            # Angle d'incidence depuis le LOS
+            # Angle of incidence from LOS
             theta = np.degrees(np.arccos(los[0][2])) if los else np.nan
 
             lam = entry.get("lambda")
@@ -208,14 +208,23 @@ class InSARDataLoader:
             wrapped = np.asarray(entry["wrapped"], dtype=np.float32)[np.newaxis, ...]
             unwrapped = np.asarray(entry["unwrapped"], dtype=np.float32)[np.newaxis, ...]
 
+            # Keep the same (1, H, W) convention as wrapped/unwrapped so all
+            # three layers can be indexed consistently downstream (e.g. [0]
+            # in create_insar_visualization) - the raw entry stores them as
+            # plain (H, W) arrays.
+            coh_raw = entry.get("coh")
+            coh = np.asarray(coh_raw, dtype=np.float32)[np.newaxis, ...] if coh_raw is not None else None
+            mask_raw = entry.get("mask")
+            mask = np.asarray(mask_raw, dtype=np.float32)[np.newaxis, ...] if mask_raw is not None else None
+
             results.append({
                 "date": date,
                 "satellite": entry.get("satellite"),
                 "interferogram": entry.get("interferogram"),
                 "wrapped": wrapped,
                 "unwrapped": unwrapped,
-                "coh": entry.get("coh"),
-                "mask": entry.get("mask"),
+                "coh": coh,
+                "mask": mask,
                 "fissures": fissures,
                 "meta": meta_dict,
                 "nb_fissures": nb_fissures,
@@ -252,11 +261,11 @@ class InSARDataLoader:
 
     def _print_dataset_summary(self):
         print("\n" + "=" * 80)
-        print("RÉSUMÉ DU DATASET")
+        print("DATASET SUMMARY")
         print("=" * 80)
-        print(f"Nombre total d'interférogrammes: {len(self.df)}")
+        print(f"Total number of interferograms: {len(self.df)}")
         print(f"Dates: {self.df['date'].nunique()} "
-              f"(de {self.df['date'].min().date()} à {self.df['date'].max().date()})")
+              f"(from {self.df['date'].min().date()} to {self.df['date'].max().date()})")
         print(f"Satellites: {', '.join(sorted(self.df['satellite'].dropna().unique()))}")
         print(f"Passes: {', '.join(sorted(self.df['pass'].dropna().unique()))}")
         print(f"Image groups: {self.df['image_group'].nunique()}")
@@ -264,7 +273,7 @@ class InSARDataLoader:
         print("=" * 80 + "\n")
 
     # ------------------------------------------------------------------
-    # API publique
+    # Public API
     # ------------------------------------------------------------------
     def load(
         self,
@@ -276,9 +285,9 @@ class InSARDataLoader:
         image_group: Optional[str] = None,
         one_per_group: bool = False,
         return_metadata: bool = True,
-        **_,  # ignorer les filtres non supportés (smooth, wavelength...)
+        **_,  # ignore unsupported filters (smooth, wavelength...)
     ):
-        """Retourne (results, meta) filtrés, avec meta ré-indexé 0..n-1 aligné sur results."""
+        """Returns filtered (results, meta), with meta re-indexed 0..n-1 aligned to results."""
         df = self.df.copy()
 
         if satellites is not None:
@@ -306,7 +315,7 @@ class InSARDataLoader:
             df = (df.groupby(["date", "image_group"], group_keys=False)
                     .apply(lambda x: x.sample(n=1, random_state=self.seed)))
 
-        # results filtrés dans l'ordre du df, puis ré-indexation alignée 0..n-1
+        # filtered results in df order, then re-indexed alignment 0..n-1
         results = [self._all_results[i] for i in df.index]
         df = df.reset_index(drop=True)
 

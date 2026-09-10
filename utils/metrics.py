@@ -7,32 +7,32 @@ import json
 
 class MetricsCollector:
     """
-    Collecte et agrège les métriques à travers les boucles de validation croisée.
-    Supporte les métriques spatiales étendues.
+    Collects and aggregates metrics across cross-validation loops.
+    Supports extended spatial metrics.
     """
     
     def __init__(self):
         self.metrics_by_satellite = {}
         
-    def add_blind_test_results(self, satellite, interferogram_name, results_cv, 
+    def add_blind_test_results(self, satellite, interferogram_name, results_cv,
                                 results_feature, results_plot, spatial_results):
         """
-        Ajoute les résultats d'un blind test à la collection.
-        
+        Adds blind test results to the collection.
+
         Parameters:
         -----------
         satellite : str
-            Nom du satellite (ex: 'S1')
+            Satellite name (e.g., 'S1')
         interferogram_name : str
-            Nom de l'interférogramme
+            Interferogram name
         results_cv : dict
-            Résultats de la cross-validation
+            Cross-validation results
         results_feature : dict
-            Importance des features
+            Feature importance values
         results_plot : dict
-            Résultats des plots (dont ROC curve)
+            Plot results (including ROC curve)
         spatial_results : dict
-            Résultats spatiaux de calculate_spatial_metrics_fissures
+            Spatial results from calculate_spatial_metrics_fissures
         """
         
         if satellite not in self.metrics_by_satellite:
@@ -44,10 +44,10 @@ class MetricsCollector:
                 'all_spatial_metrics': []
             }
         
-        # Extraire les métriques de chaque fold
+        # Extract metrics from each fold
         fold_metrics = results_cv['fold_metrics']
-        
-        # Stocker les informations du blind test
+
+        # Store blind test information
         blind_test_data = {
             'interferogram': interferogram_name,
             'fold_metrics': fold_metrics,
@@ -56,37 +56,39 @@ class MetricsCollector:
                 'importances': results_feature['importances']
             },
             'roc_curve': {
-                'fpr': results_plot['roc_curve']['fpr'],
-                'tpr': results_plot['roc_curve']['tpr'],
-                'auc': results_plot['roc_curve']['auc']
+                # roc_curve may be empty when CV was skipped (single image
+                # group -> no folds, so no ROC could be computed)
+                'fpr': results_plot['roc_curve'].get('fpr'),
+                'tpr': results_plot['roc_curve'].get('tpr'),
+                'auc': results_plot['roc_curve'].get('auc')
             },
             'spatial_metrics': {
-                # Métriques basiques
+                # Basic metrics
                 'iou': spatial_results['iou'],
                 'dice': spatial_results['dice_coefficient'],
-                
-                # Détection par segment
+
+                # Detection per segment
                 'detection_rate': spatial_results['detection_rate'],
                 'detected_fissures': spatial_results['detected_fissures'],
                 'total_fissures': spatial_results['total_fissures'],
-                
+
                 # Distances
                 'mean_dist_pred_to_fissure': spatial_results['mean_distance_pred_to_fissure_m'],
                 'median_dist_pred_to_fissure': spatial_results['median_distance_pred_to_fissure_m'],
                 'mean_dist_fissure_to_pred': spatial_results['mean_distance_fissure_to_pred_m'],
                 'median_dist_fissure_to_pred': spatial_results['median_distance_fissure_to_pred_m'],
                 'hausdorff_distance': spatial_results['hausdorff_distance_m'],
-                
-                # Faux positifs
+
+                # False positives
                 'false_positive_pixels': spatial_results['false_positive_pixels'],
                 'false_alarm_rate_per_km2': spatial_results['false_alarm_rate_per_km2'],
-                
-                # Composantes connexes
+
+                # Connected components
                 'num_prediction_components': spatial_results['num_prediction_components'],
                 'num_fissure_components': spatial_results['num_fissure_components'],
                 'component_precision': spatial_results['component_precision'],
-                
-                # Paramètres
+
+                # Parameters
                 'buffer_distance': spatial_results['buffer_distance_m'],
                 'pixel_size': spatial_results['pixel_size_m']
             }
@@ -95,17 +97,20 @@ class MetricsCollector:
         self.metrics_by_satellite[satellite]['blind_tests'].append(blind_test_data)
         self.metrics_by_satellite[satellite]['all_metrics'].extend(fold_metrics)
         self.metrics_by_satellite[satellite]['all_features'].append(results_feature)
-        self.metrics_by_satellite[satellite]['all_roc_curves'].append(results_plot['roc_curve'])
+        # Only keep ROC curves that were actually computed (CV skipped for a
+        # single-image group leaves an empty roc_curve dict)
+        if results_plot['roc_curve'].get('fpr') is not None:
+            self.metrics_by_satellite[satellite]['all_roc_curves'].append(results_plot['roc_curve'])
         self.metrics_by_satellite[satellite]['all_spatial_metrics'].append(blind_test_data['spatial_metrics'])
     
     def compute_blind_test_statistics(self, satellite, interferogram_name):
         """
-        Calcule les statistiques pour un blind test spécifique.
+        Computes statistics for a specific blind test.
         """
         if satellite not in self.metrics_by_satellite:
             raise ValueError(f"Satellite {satellite} not found")
-        
-        # Trouver le blind test
+
+        # Find the blind test
         blind_test = None
         for bt in self.metrics_by_satellite[satellite]['blind_tests']:
             if bt['interferogram'] == interferogram_name:
@@ -114,12 +119,12 @@ class MetricsCollector:
         
         if blind_test is None:
             raise ValueError(f"Interferogram {interferogram_name} not found")
-        
-        # Statistiques sur les folds
+
+        # Statistics on folds
         fold_metrics = blind_test['fold_metrics']
         n_folds = len(fold_metrics)
-        
-        # Calculer mean/std pour chaque métrique
+
+        # Calculate mean/std for each metric
         metric_names = set()
 
         for fold in fold_metrics:
@@ -142,8 +147,8 @@ class MetricsCollector:
                 'min': np.min(values),
                 'max': np.max(values)
             }
-        
-        # Ajouter les métriques spatiales
+
+        # Add spatial metrics
         spatial = blind_test['spatial_metrics']
         
         return {
@@ -154,21 +159,24 @@ class MetricsCollector:
     
     def compute_satellite_statistics(self, satellite):
         """
-        Calcule les statistiques globales pour un satellite.
-        Agrège à travers tous les folds et tous les blind tests.
+        Computes global statistics for a satellite.
+        Aggregates across all folds and all blind tests.
         """
         if satellite not in self.metrics_by_satellite:
             raise ValueError(f"Satellite {satellite} not found")
-        
+
         all_metrics = self.metrics_by_satellite[satellite]['all_metrics']
         all_spatial = self.metrics_by_satellite[satellite]['all_spatial_metrics']
-        
-        # Statistiques sur les métriques de classification (agrégées sur tous les folds)
+
+        # Statistics on classification metrics (aggregated across all folds)
         sat_stats = {}
         metric_names = self.metric_names
         
         for metric_name in metric_names:
             values = [fold[metric_name] for fold in all_metrics]
+            if len(values) == 0:
+                # No folds (CV skipped for all this satellite's blind tests)
+                continue
             sat_stats[metric_name] = {
                 'mean': np.mean(values),
                 'std': np.std(values),
@@ -176,8 +184,8 @@ class MetricsCollector:
                 'max': np.max(values),
                 'n_folds': len(values)
             }
-        
-        # Statistiques sur les métriques spatiales (agrégées sur tous les blind tests)
+
+        # Statistics on spatial metrics (aggregated across all blind tests)
         spatial_metric_names = [
             'iou', 'dice', 'detection_rate',
             'mean_dist_pred_to_fissure', 'median_dist_pred_to_fissure',
@@ -186,8 +194,8 @@ class MetricsCollector:
         ]
         
         for metric_name in spatial_metric_names:
-            values = [spatial[metric_name] for spatial in all_spatial 
-                     if not np.isinf(spatial[metric_name])]  # Exclure les inf
+            values = [spatial[metric_name] for spatial in all_spatial
+                     if not np.isinf(spatial[metric_name])]  # Exclude inf values
             
             if len(values) > 0:
                 sat_stats[f'spatial_{metric_name}'] = {
@@ -210,25 +218,29 @@ class MetricsCollector:
     
     def compute_mean_roc_curve(self, satellite):
         """
-        Calcule la courbe ROC moyenne avec std pour un satellite.
+        Computes the mean ROC curve with std for a satellite.
         """
         sat_data = self.metrics_by_satellite[satellite]
         all_roc_curves = sat_data['all_roc_curves']
-        
-        # Interpoler toutes les courbes ROC sur une base commune
+
+        # No ROC computed (e.g. CV skipped for all this satellite's blind tests)
+        if len(all_roc_curves) == 0:
+            return None
+
+        # Interpolate all ROC curves onto a common basis
         mean_fpr = np.linspace(0, 1, 100)
-        
+
         tprs = []
         aucs = []
-        
+
         for roc in all_roc_curves:
-            # Interpoler
+            # Interpolate
             interp_tpr = np.interp(mean_fpr, roc['fpr'], roc['tpr'])
             interp_tpr[0] = 0.0
             tprs.append(interp_tpr)
             aucs.append(roc['auc'])
-        
-        # Calculer mean et std
+
+        # Calculate mean and std
         mean_tpr = np.mean(tprs, axis=0)
         std_tpr = np.std(tprs, axis=0)
         mean_tpr[-1] = 1.0
@@ -252,34 +264,38 @@ class MetricsCollector:
 
     def plot_global_roc_curve(self, satellite, output_path=None):
         """
-        Trace la courbe ROC globale pour un satellite.
+        Plots the global ROC curve for a satellite.
         """
         if satellite not in self.metrics_by_satellite:
             raise ValueError(f"Satellite {satellite} not found")
-        
+
         all_roc = self.metrics_by_satellite[satellite]['all_roc_curves']
-        
+
+        if len(all_roc) == 0:
+            print(f"No ROC curve to plot for {satellite} (CV skipped for all its blind tests)")
+            return
+
         plt.figure(figsize=(8, 8))
-        
-        # Tracer chaque courbe ROC individuelle en gris transparent
+
+        # Plot each individual ROC curve in transparent gray
         for roc in all_roc:
             plt.plot(roc['fpr'], roc['tpr'], color='gray', alpha=0.3, linewidth=1)
-        
-        # Calculer et tracer la courbe ROC moyenne
+
+        # Calculate and plot the mean ROC curve
         mean_fpr = np.linspace(0, 1, 100)
         mean_tpr = np.zeros_like(mean_fpr)
-        
+
         for roc in all_roc:
             mean_tpr += np.interp(mean_fpr, roc['fpr'], roc['tpr'])
-        
+
         mean_tpr /= len(all_roc)
         mean_auc = np.mean([roc['auc'] for roc in all_roc])
         std_auc = np.std([roc['auc'] for roc in all_roc])
-        
+
         plt.plot(mean_fpr, mean_tpr, color='blue', linewidth=2,
                 label=f'Mean ROC (AUC = {mean_auc:.3f} ± {std_auc:.3f})')
-        
-        # Ligne de référence
+
+        # Reference line
         plt.plot([0, 1], [0, 1], 'k--', linewidth=1, label='Random classifier')
         
         plt.xlim([0.0, 1.0])
@@ -298,36 +314,36 @@ class MetricsCollector:
     
     def plot_feature_importance(self, satellite, top_n=20, output_path=None):
         """
-        Trace l'importance moyenne des features pour un satellite.
+        Plots the average feature importance for a satellite.
         """
         if satellite not in self.metrics_by_satellite:
             raise ValueError(f"Satellite {satellite} not found")
-        
+
         all_features = self.metrics_by_satellite[satellite]['all_features']
-        
-        # Agréger les importances
+
+        # Aggregate importance values
         feature_names = all_features[0]['feature_names']
         n_features = len(feature_names)
-        
+
         importance_matrix = np.zeros((len(all_features), n_features))
-        
+
         for i, feat_result in enumerate(all_features):
             importance_matrix[i, :] = feat_result['importances']
-        
+
         mean_importances = np.mean(importance_matrix, axis=0)
         std_importances = np.std(importance_matrix, axis=0)
-        
-        # Trier par importance décroissante
+
+        # Sort by decreasing importance
         indices = np.argsort(mean_importances)[::-1]
-        
-        # Prendre les top_n
+
+        # Get top_n features
         if top_n > 0:
             indices = indices[:top_n]
-        
+
         sorted_names = [feature_names[i] for i in indices]
         sorted_means = mean_importances[indices]
         sorted_stds = std_importances[indices]
-        
+
         # Plot
         plt.figure(figsize=(10, max(6, len(sorted_names) * 0.3)))
         y_pos = np.arange(len(sorted_names))
@@ -348,15 +364,18 @@ class MetricsCollector:
     
     def export_summary_table(self, output_path=None):
         """
-        Exporte un tableau récapitulatif de toutes les métriques (classification + spatiales).
+        Exports a summary table of all metrics (classification + spatial).
         """
         summary_data = []
-        
+
         for satellite in self.metrics_by_satellite.keys():
             sat_stats = self.compute_satellite_statistics(satellite)
-            
-            # Métriques de classification
+
+            # Classification metrics (absent when CV was skipped for all of
+            # this satellite's blind tests)
             for metric_name in self.metric_names:
+                if metric_name not in sat_stats:
+                    continue
                 metric_data = sat_stats[metric_name]
                 summary_data.append({
                     'Satellite': satellite,
@@ -368,8 +387,8 @@ class MetricsCollector:
                     'Max': f"{metric_data['max']:.4f}",
                     'N': metric_data['n_folds']
                 })
-            
-            # Métriques spatiales
+
+            # Spatial metrics
             spatial_metrics = [
                 'spatial_iou', 'spatial_dice', 'spatial_detection_rate',
                 'spatial_mean_dist_pred_to_fissure', 'spatial_hausdorff_distance',
@@ -402,9 +421,9 @@ class MetricsCollector:
     
     def export_detailed_results(self, output_path=None):
         """
-        Exporte tous les résultats détaillés en JSON.
+        Exports all detailed results to JSON.
         """
-        
+
         def convert_to_serializable(obj):
             """
             Recursively convert numpy types to Python native types for JSON serialization.
@@ -421,8 +440,8 @@ class MetricsCollector:
                 return obj.tolist()
             else:
                 return obj
-    
-        # Convertir les arrays numpy en listes pour la sérialisation JSON
+
+        # Convert numpy arrays to lists for JSON serialization
         export_data = {}
         
         for satellite, data in self.metrics_by_satellite.items():
@@ -449,33 +468,33 @@ class MetricsCollector:
     
     def export_feature_importance_table(self, top_n=0, output_path=None):
         """
-        Exporte un tableau d'importance des features pour tous les satellites.
-        
+        Exports a table of feature importance for all satellites.
+
         Parameters:
         -----------
         top_n : int
-            Nombre de top features à exporter (0 = toutes)
+            Number of top features to export (0 = all)
         """
         all_data = []
-        
+
         for satellite in self.metrics_by_satellite.keys():
             all_features = self.metrics_by_satellite[satellite]['all_features']
-            
+
             if len(all_features) == 0:
                 continue
-            
+
             feature_names = all_features[0]['feature_names']
             n_features = len(feature_names)
-            
+
             importance_matrix = np.zeros((len(all_features), n_features))
-            
+
             for i, feat_result in enumerate(all_features):
                 importance_matrix[i, :] = feat_result['importances']
-            
+
             mean_importances = np.mean(importance_matrix, axis=0)
             std_importances = np.std(importance_matrix, axis=0)
-            
-            # Trier par importance
+
+            # Sort by importance
             indices = np.argsort(mean_importances)[::-1]
             
             if top_n > 0:
@@ -500,15 +519,15 @@ class MetricsCollector:
     
     def plot_spatial_metrics_comparison(self, output_path=None):
         """
-        Crée un plot comparant les métriques spatiales entre satellites.
+        Creates a plot comparing spatial metrics between satellites.
         """
         satellites = list(self.metrics_by_satellite.keys())
-        
+
         if len(satellites) == 0:
             print("No data to plot")
             return
-        
-        # Métriques à comparer
+
+        # Metrics to compare
         metrics_to_plot = [
             ('spatial_iou', 'IoU'),
             ('spatial_dice', 'Dice Coefficient'),
@@ -561,56 +580,56 @@ class MetricsCollector:
     
     def export_spatial_metrics_table(self, output_path=None):
         """
-        Exporte un tableau détaillé de toutes les métriques spatiales.
-        Une ligne par blind test avec toutes les métriques spatiales.
-        
+        Exports a detailed table of all spatial metrics.
+        One row per blind test with all spatial metrics.
+
         Parameters:
         -----------
         output_path : str
-            Chemin du fichier CSV de sortie
-        
+            Path to the output CSV file
+
         Returns:
         --------
-        pd.DataFrame : DataFrame contenant toutes les métriques spatiales
+        pd.DataFrame : DataFrame containing all spatial metrics
         """
         all_data = []
-        
+
         for satellite in self.metrics_by_satellite.keys():
             blind_tests = self.metrics_by_satellite[satellite]['blind_tests']
-            
+
             for bt in blind_tests:
                 spatial = bt['spatial_metrics']
-                
+
                 row = {
                     'Satellite': satellite,
                     'Interferogram': bt['interferogram'],
-                    
-                    # Métriques basiques
+
+                    # Basic metrics
                     'IoU': spatial['iou'],
                     'Dice_Coefficient': spatial['dice'],
-                    
-                    # Détection par segment
+
+                    # Detection per segment
                     'Detection_Rate': spatial['detection_rate'],
                     'Detected_Fissures': spatial['detected_fissures'],
                     'Total_Fissures': spatial['total_fissures'],
-                    
-                    # Distances (en mètres)
+
+                    # Distances (in meters)
                     'Mean_Dist_Pred_to_Fissure_m': spatial['mean_dist_pred_to_fissure'],
                     'Median_Dist_Pred_to_Fissure_m': spatial['median_dist_pred_to_fissure'],
                     'Mean_Dist_Fissure_to_Pred_m': spatial['mean_dist_fissure_to_pred'],
                     'Median_Dist_Fissure_to_Pred_m': spatial['median_dist_fissure_to_pred'],
                     'Hausdorff_Distance_m': spatial['hausdorff_distance'],
-                    
-                    # Faux positifs
+
+                    # False positives
                     'False_Positive_Pixels': spatial['false_positive_pixels'],
                     'False_Alarm_Rate_per_km2': spatial['false_alarm_rate_per_km2'],
-                    
-                    # Composantes connexes
+
+                    # Connected components
                     'Num_Prediction_Components': spatial['num_prediction_components'],
                     'Num_Fissure_Components': spatial['num_fissure_components'],
                     'Component_Precision': spatial['component_precision'],
-                    
-                    # Paramètres
+
+                    # Parameters
                     'Buffer_Distance_m': spatial['buffer_distance'],
                     'Pixel_Size_m': spatial['pixel_size']
                 }
@@ -628,17 +647,17 @@ class MetricsCollector:
 
     def export_spatial_metrics_summary(self, output_path=None):
         """
-        Exporte un tableau récapitulatif des métriques spatiales par satellite
-        (mean ± std pour chaque métrique).
-        
+        Exports a summary table of spatial metrics by satellite
+        (mean ± std for each metric).
+
         Parameters:
         -----------
         output_path : str
-            Chemin du fichier CSV de sortie
-        
+            Path to the output CSV file
+
         Returns:
         --------
-        pd.DataFrame : DataFrame avec statistiques agrégées par satellite
+        pd.DataFrame : DataFrame with aggregated statistics by satellite
         """
         summary_data = []
         
@@ -690,20 +709,20 @@ class MetricsCollector:
 
     def export_spatial_metrics_compact(self, output_path=None):
         """
-        Exporte un tableau compact des métriques spatiales (format mean±std).
-        Plus lisible pour les rapports.
-        
+        Exports a compact table of spatial metrics (mean±std format).
+        More readable for reports.
+
         Parameters:
         -----------
         output_path : str
-            Chemin du fichier CSV de sortie
-        
+            Path to the output CSV file
+
         Returns:
         --------
-        pd.DataFrame : DataFrame compact avec format mean±std
+        pd.DataFrame : Compact DataFrame with mean±std format
         """
         summary_data = []
-        
+
         spatial_metrics_config = [
             ('spatial_iou', 'IoU'),
             ('spatial_dice', 'Dice Coefficient'),
@@ -713,18 +732,18 @@ class MetricsCollector:
             ('spatial_false_alarm_rate_per_km2', 'False Alarm Rate (px/km²)'),
             ('spatial_component_precision', 'Component Precision')
         ]
-        
+
         for satellite in self.metrics_by_satellite.keys():
             sat_stats = self.compute_satellite_statistics(satellite)
-            
+
             row = {'Satellite': satellite}
-            
+
             for metric_key, metric_name in spatial_metrics_config:
                 if metric_key in sat_stats:
                     metric_data = sat_stats[metric_key]
-                    
+
                     if not np.isnan(metric_data['mean']):
-                        # Format compact : mean±std
+                        # Compact format: mean±std
                         row[metric_name] = f"{metric_data['mean']:.4f}±{metric_data['std']:.4f}"
                         row[f"{metric_name}_Range"] = f"[{metric_data['min']:.4f}, {metric_data['max']:.4f}]"
                         row[f"{metric_name}_N"] = metric_data['n_tests']

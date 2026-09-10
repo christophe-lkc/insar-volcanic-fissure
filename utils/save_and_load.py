@@ -2,15 +2,15 @@ import pickle
 
 
 def save_with_pickle(data, filename='insar_data.pkl'):
-    """Sauvegarde les variables avec pickle"""
+    """Saves variables with pickle"""
     with open(filename, 'wb') as f:
         pickle.dump({'data': data}, f)
-    print(f"✓ Données sauvegardées dans {filename}")
+    print(f"Data saved to {filename}")
 
 def load_with_pickle(filename='insar_data.pkl'):
-    """Charge les variables depuis pickle"""
+    """Loads variables from pickle"""
     with open(filename, 'rb') as f:
         data = pickle.load(f)
     output = data['data']
-    print(f"✓ Données chargées depuis {filename}")
+    print(f"Data loaded from {filename}")
     return output

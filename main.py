@@ -11,29 +11,51 @@ from utils.dataset import extract_tiles, dataset_creation
 from utils.preprocess import prepare_for_cv
 from utils.train_cv import train_RF_cv
 from utils.custom_plot import (plot_cv_results, create_visualization_from_pipeline,
-    create_insar_visualization,
-    find_interferogram_in_results, visualize_iou, comparative_sat)
+    find_interferogram_in_results, visualize_iou, comparative_sat, create_insar_visualization)
 from utils.logger import init_logger
 from utils.postprocess import top_features
 from utils.tiff import reconstruct_raster_from_tiles, compute_global_extent
 from utils.postprocess import calculate_spatial_metrics_fissures
 from utils.metrics import MetricsCollector
+
+# Robustness analysis: phase unwrapping errors
 from utils.robustness_analysis import run_robustness_analysis, plot_robustness_curve
+from utils.perturbation import valid_tile_mask, subset_ds
 
 # =====================================================================
 # CONFIG
 # =====================================================================
-data_path = "dataset.npy"
+data_path = "../dataset_cropped.npy"
 TILE_SIZE = 27
 TILE_CENTRAL = 9
 RATIO = 2
 
 # --- Robustness config ---
-RUN_ROBUSTNESS = True          # active l'analyse de robustesse aux erreurs de unwrapping
-ROBUSTNESS_JUMP_LAMBDAS = (0.0, 0.25, 0.5, 1.0)   # amplitudes de saut (SEUL paramètre qui varie)
-ROBUSTNESS_FRACTION = 0.3      # fraction FIXE de tuiles perturbées (constante à tous les niveaux)
-ROBUSTNESS_SELECTION = 'clusters'  # 'clusters' (zones contiguës) ou 'random' (dispersé)
-ROBUSTNESS_N_CLUSTERS = 2      # nombre de zones d'erreur contiguës (mode 'clusters' seulement)
+RUN_ROBUSTNESS = True          # enables robustness analysis against unwrapping errors
+# A CONSTANT phase jump (λ/2 or λ) is applied to the ENTIRE unwrapped map
+# (no tile-wise localized perturbation), then inference runs on
+# ROBUSTNESS_FRACTION of the tiles at each intensity to compare
+# the same spatial regions.
+ROBUSTNESS_JUMP_LAMBDAS = (0.5, 1.0)   # 0.5=lambda/2 (Medium), 1.0=lambda (Strong)
+# The "clean" level (0.0) is intentionally omitted: inference without
+# perturbation is already saved by the normal pipeline above.
+ROBUSTNESS_FRACTION = 0.3      # fraction of tiles used for inference (1.0 = full coverage)
+
+# Radar wavelength (full lambda, in meters) per satellite - used to convert
+# the robustness phase jump (lambda/2, lambda) into a physically correct LOS
+# displacement. The dataset's own per-tile 'lambda' metadata is unreliable
+# for some satellites (CSK, S1 show multiple inconsistent values), so these
+# authoritative values are used instead.
+SATELLITE_WAVELENGTHS_M = {
+    'ALOS2': 0.2498,
+    'ASAR':  0.0566,
+    'RS1':   0.0566,
+    'RS2':   0.0555,
+    'S1':    0.0555,
+    'CSK':   0.0312,
+    'TSX':   0.0350,
+    'PAZ':   0.0310,
+}
 
 # =====================================================================
 # LOAD DATASET
@@ -44,23 +66,34 @@ results, meta = loader.load()
 metrics_collector = MetricsCollector()
 global_extent = compute_global_extent(results)
 
+# Print each satellite's radar wavelength (authoritative table above) - used
+# to convert the robustness analysis's phase jump (lambda/2, lambda) into a
+# physically correct displacement in cm, instead of a fixed value applied
+# to every satellite.
+print(f"\n{'='*60}")
+print("SATELLITE WAVELENGTHS (authoritative)")
+print(f"{'='*60}")
+for sat, wl in SATELLITE_WAVELENGTHS_M.items():
+    print(f"  {sat:10s}: {wl*100:6.2f} cm (lambda = {wl:.4f} m)")
+print(f"{'='*60}\n")
+
 # =====================================================================
-# SATELLITE GROUPS
+# SATELLITE GROUPS (TSX + PAZ FUSED)
 # =====================================================================
 SAT_GROUPS = {
     "ALOS2":   ["ALOS2"],
     "ASAR":    ["ASAR"],
-    "RS1":     ["RS1"],
-    "RS2":     ["RS2"],
     "S1":      ["S1"],
     "CSK":     ["CSK"],
     "TSX_PAZ": ["TSX", "PAZ"],  # Fused: same X-band, similar geometries
+    "RS1":     ["RS1"],
+    "RS2":     ["RS2"],
 }
 
 list_satellites = list(SAT_GROUPS.keys())
 
 for sat, sat_list in SAT_GROUPS.items():
-    output_dir = f"Output/RF_{TILE_SIZE}_{TILE_CENTRAL}_ratio{RATIO}"
+    output_dir = f"Output/RF_{TILE_SIZE}_{TILE_CENTRAL}_ratio{RATIO}_robustness{RUN_ROBUSTNESS}_jump{ROBUSTNESS_JUMP_LAMBDAS}_fraction{ROBUSTNESS_FRACTION}"
 
     if hasattr(sys.stdout, 'close') and sys.stdout != sys.__stdout__:
         sys.stdout.close()
@@ -129,6 +162,16 @@ for sat, sat_list in SAT_GROUPS.items():
         ds_cv = prepare_for_cv(ds_balanced_train, verbose=0)
         ds_blind = prepare_for_cv(ds_all_test, verbose=0)
 
+        # Drop blind tiles outside the study zone (NaN in any layer) so they
+        # don't show up as spurious 0-prediction (white) patches in the
+        # reconstruction - same handling as the robustness analysis.
+        blind_valid_mask = valid_tile_mask(ds_blind)
+        n_blind_invalid = int((~blind_valid_mask).sum())
+        if n_blind_invalid > 0:
+            print(f"  Excluding {n_blind_invalid} blind tile(s) outside the study zone (NaN)")
+            ds_blind = subset_ds(ds_blind, blind_valid_mask)
+            ds_all_test = ds_all_test.iloc[blind_valid_mask].reset_index(drop=True)
+
         # Train RF with nested CV
         results_cv = train_RF_cv(
             ds_cv,
@@ -167,17 +210,19 @@ for sat, sat_list in SAT_GROUPS.items():
             nodata_value=255
         )
 
-        # Plot inference + InSAR + Fissures
-        output_viz_path = f"{output_dir}/{sat}/{nom_interferogram_blind_test}_inference.pdf"
-        create_visualization_from_pipeline(
-            results=results,
-            interferogram_name=nom_interferogram_blind_test,
-            prediction_path=output_tiff_path,
-            output_path=output_viz_path,
-            is_wrapped=True,
-            fixed_extent=global_extent,
-            zoom_factor=1.0
-        )
+        # Plot inference + InSAR + Fissures (wrapped / unwrapped / coherence,
+        # each with its own colorbar scale - same template, same basemap)
+        for is_wrapped, suffix in ((True, 'wrapped'), (False, 'unwrapped'), ('coh', 'coh')):
+            output_viz_path = f"{output_dir}/{sat}/{nom_interferogram_blind_test}_inference_{suffix}.pdf"
+            create_visualization_from_pipeline(
+                results=results,
+                interferogram_name=nom_interferogram_blind_test,
+                prediction_path=output_tiff_path,
+                output_path=output_viz_path,
+                is_wrapped=is_wrapped,
+                fixed_extent=global_extent,
+                zoom_factor=1.0
+            )
 
         # Spatial metrics
         insar_data_dict = find_interferogram_in_results(results, nom_interferogram_blind_test)
@@ -198,12 +243,15 @@ for sat, sat_list in SAT_GROUPS.items():
         )
 
         # ===================================================================
-        # ROBUSTNESS ANALYSIS: Phase Unwrapping Errors (réponse reviewer)
+        # ROBUSTNESS ANALYSIS: Phase Unwrapping Errors
         # ===================================================================
-        # Perturbe UNIQUEMENT les tuiles unwrapped du blind test avec des sauts
-        # de phase localisés (λ/4, λ/2, λ), réutilise les modèles CV, et mesure
-        # la dégradation des métriques spatiales (IoU, detection rate).
+        # Perturbs ONLY the unwrapped tiles of the blind test with phase
+        # jumps localized or globalized (λ/2, λ), reuses the CV models, and measures
+        # the degradation of spatial metrics (IoU, detection rate).
         if RUN_ROBUSTNESS:
+            # Look up by the interferogram's actual satellite tag (not the
+            # possibly-fused group name `sat`, e.g. "TSX_PAZ")
+            wavelength_m = SATELLITE_WAVELENGTHS_M.get(insar_data_dict['satellite'])
             df_robustness = run_robustness_analysis(
                 ds_blind=ds_blind,
                 results_cv=results_cv,
@@ -212,27 +260,24 @@ for sat, sat_list in SAT_GROUPS.items():
                 reconstruct_fn=reconstruct_raster_from_tiles,
                 spatial_metrics_fn=calculate_spatial_metrics_fissures,
                 output_tiff_base=f"{output_dir}/{sat}/{nom_interferogram_blind_test}",
+                wavelength_m=wavelength_m,
                 tile_central_size=TILE_CENTRAL,
                 jump_lambdas=ROBUSTNESS_JUMP_LAMBDAS,
                 fraction=ROBUSTNESS_FRACTION,
-                selection_mode=ROBUSTNESS_SELECTION,
-                n_clusters=ROBUSTNESS_N_CLUSTERS,
                 buffer_distance=30,
-                viz_fn=create_insar_visualization,
-                viz_output_base=f"{output_dir}/{sat}/{nom_interferogram_blind_test}",
-                viz_is_wrapped=True,
-                viz_fixed_extent=global_extent,
-                viz_zoom_factor=1.0,
                 random_state=42,
                 verbose=1,
+                viz_fn=create_insar_visualization,
+                viz_fixed_extent=global_extent,
+                viz_zoom_factor=1.0,
             )
 
             if len(df_robustness) > 0:
-                # Sauvegarder le CSV
+                # Save the CSV
                 robustness_csv = f"{output_dir}/{sat}/{nom_interferogram_blind_test}_robustness.csv"
                 df_robustness.to_csv(robustness_csv, index=False)
 
-                # Tracer la courbe dose-réponse
+                # Plot the dose-response curve
                 robustness_pdf = f"{output_dir}/{sat}/{nom_interferogram_blind_test}_robustness.pdf"
                 plot_robustness_curve(
                     df_robustness,
@@ -342,5 +387,6 @@ print(f"\n{'='*60}")
 print(f"ALL RESULTS SAVED")
 print(f"{'='*60}")
 print(f"Output: {output_dir}")
+print(f"TSX + PAZ: FUSED")
 print(f"Time: {elapsed_time}")
 print(f"{'='*60}")

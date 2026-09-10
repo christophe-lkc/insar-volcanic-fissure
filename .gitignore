@@ -13,6 +13,8 @@ RF_*/
 
 # Data (not distributed with this repo)
 *.npy
+*.npy.filepart
+*.filepart
 
 # Logs
 *.log

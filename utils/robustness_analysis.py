@@ -2,28 +2,36 @@
 Robustness Analysis for Phase Unwrapping Errors
 ================================================
 
-Orchestration de l'analyse de robustesse pour répondre au reviewer.
+Orchestrates the robustness analysis pipeline.
 
-Principe:
-  1. Le CV normal a déjà entraîné N modèles (un par fold) — on les RÉUTILISE
-  2. Pour chaque niveau de perturbation, on:
-     - perturbe les tuiles unwrapped du blind test
-     - ré-extrait les features
-     - prédit avec chaque modèle du CV
-     - calcule les métriques spatiales (IoU, detection rate) sur la reconstruction
-  3. On trace la courbe dose-réponse: performance vs amplitude de perturbation
+Principle:
+  1. A CONSTANT phase jump (λ/2 or λ, converted to cm using this
+     interferogram's actual radar wavelength) is applied to the ENTIRE
+     unwrapped map of the blind test (global perturbation, not localized
+     by tile) - simulates a real unwrapping error affecting an entire zone.
+  2. A FIXED sub-sample of tiles (e.g., 30%) is drawn once and reused
+     across all intensity levels, so spatial comparison remains consistent
+     from one level to the next.
+  3. Normal CV has already trained N models (one per fold) - we REUSE them
+     (no retraining).
+  4. For each level, we re-extract features on the perturbed sub-sample,
+     predict with each CV model, reconstruct a raster (out-of-sample tiles
+     remain nodata), and calculate spatial metrics (IoU, detection rate).
+  5. We plot the dose-response curve: performance vs perturbation amplitude.
 
-Ce fichier fournit:
-  - run_robustness_analysis()  : la fonction principale
-  - plot_robustness_curve()    : visualisation dose-réponse
+This file provides:
+  - run_robustness_analysis()  : main function
+  - plot_robustness_curve()    : dose-response visualization
 """
 
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 
-from utils.perturbation import (perturb_ds_blind, make_perturbation_levels,
-                                extract_tile_positions)
+from utils.perturbation import (
+    perturb_full_map, select_random_subset, subset_ds, valid_tile_mask,
+    make_perturbation_levels, phase_jump_to_cm,
+)
 from utils.train_cv import select_input_features
 
 
@@ -35,123 +43,153 @@ def run_robustness_analysis(
     reconstruct_fn,
     spatial_metrics_fn,
     output_tiff_base,
+    wavelength_m,
     tile_central_size=9,
-    jump_lambdas=(0.0, 0.25, 0.5, 1.0),
-    fraction=0.3,
-    selection_mode='clusters',
-    n_clusters=2,
+    jump_lambdas=(0.5, 1.0),
+    fraction=1.0,
     buffer_distance=30,
-    viz_fn=None,
-    viz_output_base=None,
-    viz_is_wrapped=True,
-    viz_fixed_extent=None,
-    viz_zoom_factor=1.0,
     random_state=42,
     verbose=1,
+    viz_fn=None,
+    viz_fixed_extent=None,
+    viz_zoom_factor=1.0,
 ):
     """
-    Évalue la robustesse du modèle aux erreurs de phase unwrapping.
+    Evaluates SPATIAL robustness of the model to a global unwrapping error.
 
     Args:
-        ds_blind: dict de prepare_for_cv (tuiles du blind test)
-        results_cv: résultat de train_RF_cv (contient 'models')
-        ds_all_test: DataFrame des tuiles du blind test (pour reconstruction)
-        insar_data_dict: dict avec 'fissures', 'meta' (de find_interferogram_in_results)
-        reconstruct_fn: fonction reconstruct_raster_from_tiles
-        spatial_metrics_fn: fonction calculate_spatial_metrics_fissures
-        output_tiff_base: préfixe chemin pour les tiffs de sortie
-        tile_central_size: taille tuile centrale
-        perturbation_mode: (obsolète, ignoré)
-        jump_lambdas: amplitudes de saut (en lambda) — SEUL paramètre qui varie
-        fraction: fraction FIXE de tuiles perturbées (constante à tous les niveaux)
-        selection_mode: 'clusters' (zones contiguës) ou 'random' (dispersé)
-        n_clusters: nombre de zones d'erreur contiguës (mode 'clusters')
-        buffer_distance: buffer pour métriques spatiales (m)
-        viz_fn: fonction create_insar_visualization (optionnel). Si fournie, génère
-                une carte InSAR + prédiction pour chaque niveau de perturbation.
-        viz_output_base: préfixe chemin pour les PDF de visualisation
-        viz_is_wrapped: True pour afficher le fond wrapped, False pour unwrapped
-        viz_fixed_extent: emprise fixe (xmin, xmax, ymin, ymax) pour les visus
-        viz_zoom_factor: facteur de zoom des visus (1.0 = pas de marge)
-        random_state: seed
-        verbose: verbosité
+        ds_blind: dict from prepare_for_cv (blind test tiles)
+        results_cv: result from train_RF_cv (contains 'models')
+        ds_all_test: DataFrame of blind test tiles (for reconstruction),
+            same row order as ds_blind
+        insar_data_dict: dict with 'wrapped', 'unwrapped', 'coh', 'fissures',
+            'meta' (from find_interferogram_in_results)
+        reconstruct_fn: function reconstruct_raster_from_tiles
+        spatial_metrics_fn: function calculate_spatial_metrics_fissures
+        output_tiff_base: prefix path for output tiffs
+        wavelength_m: radar wavelength (full lambda) in meters for this
+            satellite - an authoritative value from the caller (the
+            dataset's own per-tile metadata can be unreliable), used to
+            convert the jump_lambdas into a physically correct displacement
+        tile_central_size: central tile size
+        jump_lambdas: jump amplitudes (in lambda) applied to the ENTIRE
+            map - 0.5 = λ/2 (Medium), 1.0 = λ (Strong). The clean level
+            (0.0) is not included: inference without perturbation is already
+            produced by the normal pipeline.
+        fraction: FIXED fraction of tiles sampled for inference
+            (identical across all levels, to compare the same tiles;
+            1.0 = full coverage, no gaps in the reconstructed raster)
+        buffer_distance: buffer for spatial metrics (m)
+        random_state: seed (fixes the tile sub-sample)
+        verbose: verbosity
+        viz_fn: function create_insar_visualization (optional). If provided,
+            generates 3 visualizations per level (wrapped / unwrapped / coh),
+            each with its own colorbar scale (same template as normal
+            inference: satellite background + InSAR + prediction).
+        viz_fixed_extent: fixed extent (xmin, xmax, ymin, ymax) for viz_fn
+        viz_zoom_factor: zoom/margin factor for viz_fn
 
     Returns:
-        DataFrame avec une ligne par niveau de perturbation:
-            [level, name, jump_lambda, fraction, iou, detection_rate,
-             mean_dist, false_alarm_rate]
+        DataFrame with one row per perturbation level:
+            [level, name, jump_lambda, jump_cm, wavelength_m, fraction,
+             iou, detection_rate, mean_dist, false_alarm_rate]
     """
     models = results_cv.get('models', [])
     if len(models) == 0:
-        print("    [SKIP robustness] Aucun modèle entraîné dans results_cv")
+        print("    [SKIP robustness] No model trained in results_cv")
+        return pd.DataFrame()
+
+    if wavelength_m is None or (isinstance(wavelength_m, float) and np.isnan(wavelength_m)):
+        print("    [SKIP robustness] No wavelength provided for this satellite - "
+              "cannot convert the jump to a physically meaningful displacement")
         return pd.DataFrame()
 
     levels = make_perturbation_levels(jump_lambdas=jump_lambdas, fraction=fraction)
 
-    # Extraire les positions spatiales des tuiles (pour clusters contigus)
-    try:
-        tile_positions = extract_tile_positions(ds_all_test)
-    except Exception as e:
+    if verbose >= 1:
+        print(f"    Wavelength for this interferogram: {wavelength_m*100:.2f} cm "
+              f"(lambda = {wavelength_m:.4f} m)")
+
+    # Drop tiles outside the actual InSAR footprint (NaN in any layer) before
+    # sampling/inference - these come from outside the study zone and should
+    # not be predicted on or plotted.
+    valid_mask = valid_tile_mask(ds_blind)
+    n_invalid = int((~valid_mask).sum())
+    if n_invalid > 0:
         if verbose >= 1:
-            print(f"    [warn] positions de tuiles indisponibles ({e}), "
-                  f"sélection aléatoire dispersée")
-        tile_positions = None
+            print(f"    Excluding {n_invalid} tile(s) outside the study zone (NaN)")
+        ds_blind = subset_ds(ds_blind, valid_mask)
+        ds_all_test = ds_all_test.iloc[valid_mask].reset_index(drop=True)
+
+    # Sub-sample of tiles drawn ONCE, reused across all levels
+    n_tiles = ds_blind['X_unwrapped_central'].shape[0]
+    subset_mask = select_random_subset(n_tiles, fraction=fraction, random_state=random_state)
+    ds_all_test_subset = ds_all_test.iloc[subset_mask].reset_index(drop=True)
 
     if verbose >= 1:
         print(f"\n{'='*60}")
-        print(f"ROBUSTNESS ANALYSIS — Phase Unwrapping Errors")
+        print(f"ROBUSTNESS ANALYSIS - Phase Unwrapping Errors (global map perturbation)")
         print(f"{'='*60}")
-        if selection_mode == 'clusters' and tile_positions is not None:
-            sel = f"{n_clusters} clusters spatiaux"
-        else:
-            sel = "aléatoire dispersé"
-        print(f"Selection: {sel} | fraction fixe {fraction:.0%} | "
-              f"{len(levels)} niveaux | {len(models)} modèles CV réutilisés")
+        print(f"{len(levels)} levels | {len(models)} reused CV models | "
+              f"{int(subset_mask.sum())}/{n_tiles} tiles sampled ({fraction:.0%})")
 
     rows = []
 
     for lv in levels:
-        # 1. Perturber le blind test (unwrapped uniquement)
+        # 1. Perturb the ENTIRE unwrapped map (constant, uniform jump, scaled
+        #    to this satellite's actual wavelength)
         if lv['jump_lambda'] == 0.0:
-            # Niveau clean : pas de perturbation
-            ds_blind_pert = ds_blind
-            info = {'n_perturbed': 0}
+            ds_pert = ds_blind
         else:
-            ds_blind_pert, info = perturb_ds_blind(
-                ds_blind,
-                jump_lambda=lv['jump_lambda'],
-                fraction=lv['fraction'],
-                selection_mode=selection_mode,
-                tile_positions=tile_positions,
-                n_clusters=n_clusters,
-                random_state=random_state,
-                verbose=verbose,
+            ds_pert = perturb_full_map(
+                ds_blind, jump_lambda=lv['jump_lambda'], wavelength_m=wavelength_m
             )
 
-        # 2. Ré-extraire les features sur le blind perturbé
-        X_blind_pert, _ = select_input_features(ds_blind_pert, verbose=0)
+        # 2. Restrict to fixed tile sub-sample
+        ds_pert_subset = subset_ds(ds_pert, subset_mask)
 
-        # 3. Prédire avec chaque modèle du CV
-        # IMPORTANT: reconstruct_raster_from_tiles attend une LISTE d'arrays
-        # (un par fold) qu'elle somme en interne via np.sum(axis=0).
-        # On reproduit donc le même format que results_cv['y_blind'].
-        y_blind_list = []
-        for rf in models:
-            y_pred_i = rf.predict(X_blind_pert)
-            y_pred_i = np.atleast_1d(y_pred_i)  # Forcer en array
-            y_blind_list.append(y_pred_i)
+        # 3. Re-extract features on the perturbed sub-sample
+        X_subset, _ = select_input_features(ds_pert_subset, verbose=0)
 
-        # 4. Reconstruire le raster (reconstruct_fn somme la liste en interne)
+        # 4. Predict with each CV model
+        # IMPORTANT: reconstruct_raster_from_tiles expects a LIST of arrays
+        # (one per fold) that it sums internally via np.sum(axis=0).
+        y_blind_list = [np.atleast_1d(rf.predict(X_subset)) for rf in models]
+
+        # 5. Reconstruct raster on sub-sample only
+        #    (out-of-sample tiles remain nodata)
         out_tiff = f"{output_tiff_base}_pert_{lv['name']}.tiff"
         reconstruct_fn(
-            ds_test=ds_all_test,
+            ds_test=ds_all_test_subset,
             y_predictions=y_blind_list,
             output_path=out_tiff,
             tile_central_size=tile_central_size,
             nodata_value=255,
         )
 
-        # 5. Métriques spatiales
+        jump_cm = phase_jump_to_cm(lv['jump_lambda'], wavelength_m) if lv['jump_lambda'] > 0 else 0.0
+
+        # 6. Visualizations (wrapped / unwrapped / coh) - same template as
+        #    normal inference, each layer with its own color scale.
+        #    For the UNWRAPPED map we display the DISTURBED map (clean + the
+        #    same constant jump added to the tiles), so the colorbar shows the
+        #    amplitude shift. Wrapped and coherence stay clean, since the
+        #    unwrapping error only affects the unwrapped product.
+        if viz_fn is not None:
+            insar_pert = dict(insar_data_dict)
+            insar_pert['unwrapped'] = insar_data_dict['unwrapped'] + jump_cm
+            for is_wrapped, suffix in ((True, 'wrapped'), (False, 'unwrapped'), ('coh', 'coh')):
+                viz_input = insar_pert if is_wrapped is False else insar_data_dict
+                viz_fn(
+                    insar_data_dict=viz_input,
+                    prediction_path=out_tiff,
+                    output_path=f"{output_tiff_base}_pert_{lv['name']}_{suffix}.pdf",
+                    is_wrapped=is_wrapped,
+                    fixed_extent=viz_fixed_extent,
+                    zoom_factor=viz_zoom_factor,
+                )
+
+        # 7. Spatial metrics
         spatial = spatial_metrics_fn(
             fissures=insar_data_dict['fissures'],
             prediction_path=out_tiff,
@@ -160,34 +198,15 @@ def run_robustness_analysis(
             prediction_threshold=None,
         )
 
-        # 6. Visualisation InSAR + prédiction (optionnel)
-        #    Appelle create_insar_visualization pour chaque niveau de perturbation,
-        #    ce qui produit une carte fond InSAR + overlay prédiction + fissures.
-        if viz_fn is not None:
-            base = viz_output_base if viz_output_base is not None else output_tiff_base
-            viz_out = f"{base}_pert_{lv['name']}_inference.pdf"
-            try:
-                viz_fn(
-                    insar_data_dict=insar_data_dict,
-                    prediction_path=out_tiff,
-                    output_path=viz_out,
-                    is_wrapped=viz_is_wrapped,
-                    fixed_extent=viz_fixed_extent,
-                    zoom_factor=viz_zoom_factor,
-                )
-                if verbose >= 1:
-                    print(f"      ↳ visualisation: {viz_out}")
-            except Exception as e:
-                if verbose >= 1:
-                    print(f"      [warn] visualisation échouée pour {lv['name']}: {e}")
-
         row = {
             'level': lv['level'],
             'name': lv['name'],
             'label': lv['label'],
             'jump_lambda': lv['jump_lambda'],
-            'fraction': lv['fraction'],
-            'n_perturbed': info.get('n_perturbed', 0),
+            'jump_cm': jump_cm,
+            'wavelength_m': wavelength_m,
+            'fraction': fraction,
+            'n_sampled': int(subset_mask.sum()),
             'iou': spatial.get('iou', np.nan),
             'detection_rate': spatial.get('detection_rate', np.nan),
             'mean_dist': spatial.get('mean_dist_pred_to_fissure', np.nan),
@@ -196,19 +215,10 @@ def run_robustness_analysis(
         rows.append(row)
 
         if verbose >= 1:
-            print(f"  {lv['label']:35s} → IoU={row['iou']:.4f}, "
+            print(f"  {lv['label']:35s} (+{jump_cm:.2f} cm) → IoU={row['iou']:.4f}, "
                   f"DetRate={row['detection_rate']:.2%}")
 
     df_robustness = pd.DataFrame(rows)
-
-    # Calcul de la dégradation relative par rapport au clean
-    if len(df_robustness) > 0 and df_robustness.iloc[0]['jump_lambda'] == 0.0:
-        iou_clean = df_robustness.iloc[0]['iou']
-        det_clean = df_robustness.iloc[0]['detection_rate']
-        if iou_clean > 0:
-            df_robustness['iou_retention'] = df_robustness['iou'] / iou_clean
-        if det_clean > 0:
-            df_robustness['det_retention'] = df_robustness['detection_rate'] / det_clean
 
     return df_robustness
 
@@ -216,25 +226,24 @@ def run_robustness_analysis(
 def plot_robustness_curve(df_robustness, output_path, satellite='', interferogram='',
                           verbose=1):
     """
-    Trace la courbe dose-réponse: performance vs amplitude de perturbation.
+    Plots the dose-response curve: performance vs perturbation amplitude.
 
     Args:
-        df_robustness: DataFrame de run_robustness_analysis
-        output_path: chemin PDF de sortie
-        satellite: nom satellite (titre)
-        interferogram: nom interférogramme (titre)
-        verbose: verbosité
+        df_robustness: DataFrame from run_robustness_analysis
+        output_path: output PDF path
+        satellite: satellite name (title)
+        interferogram: interferogram name (title)
+        verbose: verbosity
     """
     if len(df_robustness) == 0:
         return
 
-    fig, axes = plt.subplots(1, 2, figsize=(13, 5))
+    fig, ax = plt.subplots(1, 1, figsize=(7, 5))
 
     x = df_robustness['jump_lambda'].values
     x_labels = df_robustness['name'].values
+    x_cm = df_robustness['jump_cm'].values if 'jump_cm' in df_robustness.columns else None
 
-    # --- Panel 1: IoU et Detection Rate ---
-    ax = axes[0]
     ax.plot(x, df_robustness['iou'], 'o-', linewidth=2, markersize=9,
             color='#0047AB', label='IoU')
     ax.plot(x, df_robustness['detection_rate'], 's-', linewidth=2, markersize=9,
@@ -243,35 +252,20 @@ def plot_robustness_curve(df_robustness, output_path, satellite='', interferogra
     ax.set_ylabel('Score', fontsize=12)
     ax.set_title('Classification performance vs unwrapping error', fontsize=12)
     ax.set_xticks(x)
-    ax.set_xticklabels([f'{xl}\n({xv:.2f}$\\lambda$)' for xl, xv in zip(x_labels, x)],
-                       fontsize=9)
+    if x_cm is not None:
+        ax.set_xticklabels(
+            [f'{xl}\n({xv:.2f}$\\lambda$, {xc:.1f}cm)' for xl, xv, xc in zip(x_labels, x, x_cm)],
+            fontsize=9)
+    else:
+        ax.set_xticklabels([f'{xl}\n({xv:.2f}$\\lambda$)' for xl, xv in zip(x_labels, x)],
+                           fontsize=9)
     ax.legend(fontsize=11)
     ax.grid(True, alpha=0.3)
     ax.set_ylim(0, 1.02)
 
-    # --- Panel 2: rétention relative (%) ---
-    ax = axes[1]
-    if 'iou_retention' in df_robustness.columns:
-        ax.plot(x, df_robustness['iou_retention'] * 100, 'o-', linewidth=2,
-                markersize=9, color='#0047AB', label='IoU retention')
-    if 'det_retention' in df_robustness.columns:
-        ax.plot(x, df_robustness['det_retention'] * 100, 's-', linewidth=2,
-                markersize=9, color='#DC143C', label='Detection retention')
-    ax.axhline(100, color='gray', linestyle='--', linewidth=1, alpha=0.5)
-    ax.axhline(80, color='orange', linestyle=':', linewidth=1, alpha=0.5,
-               label='80% threshold')
-    ax.set_xlabel('Phase jump amplitude (fraction of $\\lambda$)', fontsize=12)
-    ax.set_ylabel('Performance retention (%)', fontsize=12)
-    ax.set_title('Relative robustness (vs clean baseline)', fontsize=12)
-    ax.set_xticks(x)
-    ax.set_xticklabels([f'{xl}\n({xv:.2f}$\\lambda$)' for xl, xv in zip(x_labels, x)],
-                       fontsize=9)
-    ax.legend(fontsize=11)
-    ax.grid(True, alpha=0.3)
-
     title = 'Robustness to Phase Unwrapping Errors'
     if satellite:
-        title += f' — {satellite}'
+        title += f' - {satellite}'
     if interferogram:
         title += f'\n{interferogram}'
     fig.suptitle(title, fontsize=13, fontweight='bold')
@@ -281,4 +275,4 @@ def plot_robustness_curve(df_robustness, output_path, satellite='', interferogra
     plt.close()
 
     if verbose >= 1:
-        print(f"    ✓ Courbe de robustesse: {output_path}")
+        print(f"    Robustness curve: {output_path}")

@@ -1,6 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
-from matplotlib.colors import LinearSegmentedColormap, ListedColormap
+from matplotlib.colors import LinearSegmentedColormap, ListedColormap, TwoSlopeNorm
 import contextily as ctx
 from pathlib import Path
 from pyproj import Transformer
@@ -38,14 +38,14 @@ plt.rcParams.update(
 
 def get_extent_from_meta(meta):
     """
-    Calcule l'extent à partir des métadonnées (bounds ou transform)
-    Retourne (extent_utm, extent_wgs84, crs_utm)
+    Calculate extent from metadata (bounds or transform).
+    Returns (extent_utm, extent_wgs84, crs_utm)
     """
     bounds = meta.get('bounds')
     crs = meta.get('crs')
     
     if bounds is None:
-        # Calcul à partir de transform si bounds n'existe pas
+        # Compute from transform if bounds does not exist
         transform = meta.get('transform')
         width = meta.get('width')
         height = meta.get('height')
@@ -59,20 +59,20 @@ def get_extent_from_meta(meta):
         else:
             return None, None, None
     else:
-        # Utilise bounds directement
+        # Use bounds directly
         extent_utm = [bounds.left, bounds.right, bounds.bottom, bounds.top]
     
-    # Détection du CRS UTM
+    # Detect UTM CRS
     if crs is None:
-        print("⚠️  CRS non trouvé dans les métadonnées")
+        print("CRS not found in metadata")
         return extent_utm, None, None
-    
-    # Extraction du code EPSG du CRS
+
+    # Extract EPSG code from CRS
     crs_str = str(crs)
     if 'EPSG","32740"' in crs_str or 'UTM zone 40S' in crs_str:
         epsg_code = 'EPSG:32740'
     else:
-        # Essayer d'extraire automatiquement
+        # Try automatic extraction
         try:
             epsg_code = crs.to_epsg()
             if epsg_code:
@@ -82,12 +82,12 @@ def get_extent_from_meta(meta):
         except:
             epsg_code = 'EPSG:32740'
     
-    print(f"  CRS détecté: {epsg_code}")
-    
-    # Reprojection en WGS84 (EPSG:4326) pour contextily
+    print(f"  Detected CRS: {epsg_code}")
+
+    # Reproject to WGS84 (EPSG:4326) for contextily
     transformer = Transformer.from_crs(epsg_code, 'EPSG:4326', always_xy=True)
-    
-    # Transformation des coins
+
+    # Transform corners
     lon_min, lat_min = transformer.transform(extent_utm[0], extent_utm[2])
     lon_max, lat_max = transformer.transform(extent_utm[1], extent_utm[3])
     
@@ -96,20 +96,20 @@ def get_extent_from_meta(meta):
     return extent_utm, extent_wgs84, epsg_code
 
 def create_cyclic_colormap():
-    """Crée une colormap cyclique pour les données wrapped (-pi à pi)"""
+    """Create cyclic colormap for wrapped data (-pi to pi)"""
     colors = ['blue', 'cyan', 'yellow', 'red', 'magenta', 'blue']
     n_bins = 256
     cmap = LinearSegmentedColormap.from_list('cyclic', colors, N=n_bins)
     return cmap
 
 def plot_cv_results(results, save_path=None, file_name=None, verbose=0):
-    """Visualise les résultats du CV et retourne les données des subplots"""
+    """Visualize CV results and return subplot data"""
     fig = plt.figure(figsize=(18, 12))
     gs = fig.add_gridspec(3, 3, hspace=0.3, wspace=0.3)
-    
-    data_dict = {}  # dictionnaire pour stocker les données des subplots
 
-    # 1. Métriques par fold
+    data_dict = {}  # dictionary to store subplot data
+
+    # 1. Metrics per fold
     ax1 = fig.add_subplot(gs[0, :2])
     metrics_df = results['metrics_summary']
     metrics_to_plot = ['accuracy', 'precision', 'recall', 'f1']
@@ -121,7 +121,7 @@ def plot_cv_results(results, save_path=None, file_name=None, verbose=0):
 
     ax1.set_xlabel('Fold')
     ax1.set_ylabel('Score')
-    ax1.set_title('Métriques par Fold')
+    ax1.set_title('Metrics per Fold')
     ax1.set_xticks(x + width * 1.5)
     ax1.set_xticklabels(metrics_df['fold'])
     ax1.legend()
@@ -129,28 +129,33 @@ def plot_cv_results(results, save_path=None, file_name=None, verbose=0):
 
     data_dict['metrics_per_fold'] = metrics_df[metrics_to_plot].copy()
 
-    # 2. Matrice de confusion globale
+    # 2. Global confusion matrix
     ax2 = fig.add_subplot(gs[0, 2])
     cm = results['cm_global']
     sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', ax=ax2,
                 xticklabels=['Non-fissure', 'Fissure'],
                 yticklabels=['Non-fissure', 'Fissure'])
-    ax2.set_title('Matrice de Confusion')
-    ax2.set_ylabel('Vrai label')
-    ax2.set_xlabel('Prédiction')
+    ax2.set_title('Confusion Matrix')
+    ax2.set_ylabel('True label')
+    ax2.set_xlabel('Prediction')
 
     data_dict['confusion_matrix'] = cm.copy()
 
-    # 3. Distribution des métriques
+    # 3. Metrics distribution
     ax3 = fig.add_subplot(gs[1, 0])
-    metrics_df[metrics_to_plot].boxplot(ax=ax3)
+    if len(metrics_df) > 0:
+        metrics_df[metrics_to_plot].boxplot(ax=ax3)
+    else:
+        # No CV folds (e.g. a single image_group - CV was skipped upstream)
+        ax3.text(0.5, 0.5, 'No CV folds\n(single group)',
+                 ha='center', va='center', transform=ax3.transAxes)
     ax3.set_ylabel('Score')
-    ax3.set_title('Distribution des Métriques')
+    ax3.set_title('Metrics Distribution')
     ax3.grid(True, alpha=0.3)
 
     data_dict['metrics_distribution'] = metrics_df[metrics_to_plot].copy()
 
-    # 4. ROC Curve
+    # 4. ROC curve
     ax4 = fig.add_subplot(gs[1, 1])
     y_true = np.array(results['y_true'])
     y_proba = np.array(results['y_proba'])
@@ -173,7 +178,7 @@ def plot_cv_results(results, save_path=None, file_name=None, verbose=0):
 
     data_dict['roc_curve'] = roc_data
 
-    # 5. Top Feature Importances
+    # 5. Top feature importances
     ax5 = fig.add_subplot(gs[1:3, 2])
     mean_importances = np.mean(results['feature_importances'], axis=0)
     feature_names = results['feature_names']
@@ -195,7 +200,7 @@ def plot_cv_results(results, save_path=None, file_name=None, verbose=0):
 
     data_dict['top_feature_importances'] = {'features': top_features, 'importances': top_importances}
 
-    # 6. Feature Importances par catégorie
+    # 6. Feature importances by category
     ax6 = fig.add_subplot(gs[2, :2])
     categories = {'wrap_central': [], 'unwrap_central': [], 'wrap_context': [], 'unwrap_context': []}
     for i, name in enumerate(feature_names):
@@ -217,8 +222,8 @@ def plot_cv_results(results, save_path=None, file_name=None, verbose=0):
     ax6.bar(x_pos, cat_means, yerr=cat_stds, capsize=5, alpha=0.7)
     ax6.set_xticks(x_pos)
     ax6.set_xticklabels(['Wrapped_central', 'Unwrapped_central', 'Wrapped_context', 'Unwrapped_context'])
-    ax6.set_ylabel('Importance moyenne')
-    ax6.set_title('Importance des Features par Catégorie')
+    ax6.set_ylabel('Average importance')
+    ax6.set_title('Feature Importance by Category')
     ax6.grid(True, alpha=0.3, axis='y')
 
     data_dict['feature_importances_by_category'] = {
@@ -236,18 +241,18 @@ def plot_cv_results(results, save_path=None, file_name=None, verbose=0):
 
 def find_interferogram_in_results(results, interferogram_name):
     """
-    Trouve l'élément dans results qui correspond à l'interferogram_name
-    
+    Find the element in results that corresponds to interferogram_name
+
     Parameters:
     -----------
     results : list
-        Liste des résultats
+        List of results
     interferogram_name : str
-        Nom de l'interférogramme recherché
-    
+        Name of the interferogram to search for
+
     Returns:
     --------
-    dict ou None
+    dict or None
     """
     for result in results:
         if result['interferogram'] == interferogram_name:
@@ -264,40 +269,42 @@ def create_insar_visualization(
     figsize=(9, 8),
     dpi=300,
     fixed_extent=None, #(xmin, xmax, ymin, ymax) or None
-    zoom_factor=0.0 
+    zoom_factor=0.0
 ):
     """
-    Crée une visualisation complète InSAR avec fond satellite.
-    
+    Create complete InSAR visualization with satellite background.
+
     Parameters:
     -----------
     insar_data_dict : dict
-        Dictionnaire issu de results contenant 'wrapped', 'unwrapped', 'fissures', 'meta'
+        Dictionary from results containing 'wrapped', 'unwrapped', 'fissures', 'meta'
     prediction_path : str
-        Chemin vers le fichier TIFF de prédiction
+        Path to prediction TIFF file
     output_path : str
-        Chemin de sortie pour sauvegarder l'image
+        Output path to save the image
     is_wrapped : bool
-        True si données wrapped (-pi à pi), False si unwrapped
+        True if wrapped data (-pi to pi), False if unwrapped
     alpha_insar : float
-        Transparence de l'InSAR (0-1)
+        InSAR transparency (0-1)
     alpha_prediction : float
-        Transparence de la prédiction (0-1)
+        Prediction transparency (0-1)
     figsize : tuple
-        Taille de la figure
+        Figure size
     dpi : int
-        Résolution de l'image de sortie
+        Output image resolution
     fixed_extent : tuple or None
-        Emprise fixe (xmin, xmax, ymin, ymax) en coordonnées du CRS.
-        Si None, utilise l'emprise des données InSAR.
+        Fixed extent (xmin, xmax, ymin, ymax) in CRS coordinates.
+        If None, uses InSAR data extent.
     zoom_factor : float
-        Facteur de zoom (marge) à appliquer. 
-        1 = pas de marge, 1.1 = 10% de marge de chaque côté
+        Zoom factor (margin) to apply.
+        1 = no margin, 1.1 = 10% margin on each side
     """
-    
-    # Extraire les données InSAR
-    if is_wrapped:
+
+    # Extract InSAR data
+    if is_wrapped is True:
         insar_data = insar_data_dict['wrapped'][0]  # Premier channel
+    elif is_wrapped == 'coh':
+        insar_data = insar_data_dict['coh'][0]
     else:
         insar_data = insar_data_dict['unwrapped'][0]
     
@@ -306,38 +313,63 @@ def create_insar_visualization(
     insar_crs = insar_meta['crs']
     insar_bounds = insar_meta['bounds']
     fissures = insar_data_dict['fissures']
-        
-    # Lire les données de prédiction
+
+    # Read prediction data
     with rasterio.open(prediction_path) as src:
         pred_data = src.read(1)
         pred_transform = src.transform
         pred_crs = src.crs
         pred_nodata = src.nodata
         pred_bounds = src.bounds
-    
-    # Masquer les nodata
+
+    # Mask nodata values
     insar_data = np.ma.masked_invalid(insar_data)
     
     if pred_nodata is not None:
         pred_mask = pred_data == pred_nodata
         pred_data = np.ma.masked_where(pred_mask, pred_data)
-    
-    # Créer la figure
+
+    # Create figure
     fig, ax = plt.subplots(figsize=figsize)
-    
-    # 2. Overlay 1: Image InSAR
-    print("Ajout de l'image InSAR...")
-    if is_wrapped:
+
+    # 2. Overlay 1: InSAR image
+    print("Adding InSAR image...")
+    norm_insar = None
+    if is_wrapped is True:
         cmap_insar = create_cyclic_colormap()
         vmin_insar, vmax_insar = -np.pi, np.pi
         label_insar = "Wrapped phase (rad)"
+    elif is_wrapped == 'coh':
+        cmap_insar = 'viridis'
+        vmin_insar, vmax_insar = 0.0, 1.0
+        label_insar = "Coherence"
     else:
-        cmap_insar = 'bwr'
-        vmin_insar = np.nanpercentile(insar_data, 2)
-        vmax_insar = np.nanpercentile(insar_data, 98)
+        # Diverging colormap with white ALWAYS pinned to 0.
+        # .compressed() returns a plain writable array of the valid (non-masked)
+        # values - calling percentile directly on the masked array can fail with
+        # "output array is read-only" on newer numpy versions.
+        valid_insar_data = insar_data.compressed()
+        vmin_data = np.percentile(valid_insar_data, 2)
+        vmax_data = np.percentile(valid_insar_data, 98)
         label_insar = "Unwrapped phase (cm)"
-    
-    # Afficher l'InSAR
+        blue, white, red = '#08306b', '#ffffff', '#a50026'
+        if vmin_data < 0 < vmax_data:
+            # Data spans zero: full blue-white-red, centered exactly on 0
+            cmap_insar = LinearSegmentedColormap.from_list('bwr0', [blue, white, red])
+            norm_insar = TwoSlopeNorm(vmin=vmin_data, vcenter=0, vmax=vmax_data)
+            vmin_insar = vmax_insar = None
+        elif vmax_data <= 0:
+            # All negative: blue -> white only (white reserved for 0)
+            cmap_insar = LinearSegmentedColormap.from_list('bw0', [blue, white])
+            vmin_insar, vmax_insar = vmin_data, 0.0
+            norm_insar = None
+        else:
+            # All positive: white -> red only (white reserved for 0)
+            cmap_insar = LinearSegmentedColormap.from_list('wr0', [white, red])
+            vmin_insar, vmax_insar = 0.0, vmax_data
+            norm_insar = None
+
+    # Display InSAR
     extent_insar = [
         insar_bounds.left, insar_bounds.right,
         insar_bounds.bottom, insar_bounds.top
@@ -347,17 +379,18 @@ def create_insar_visualization(
         insar_data,
         extent=extent_insar,
         cmap=cmap_insar,
-        vmin=vmin_insar,
-        vmax=vmax_insar,
+        norm=norm_insar,
+        vmin=None if norm_insar is not None else vmin_insar,
+        vmax=None if norm_insar is not None else vmax_insar,
         alpha=alpha_insar,
         zorder=2,
         origin='upper'
     )
-    
-    # Créer des axes dédiés pour chaque colorbar
+
+    # Create dedicated axes for each colorbar
     divider = make_axes_locatable(ax)
 
-    # Colorbar InSAR (gauche)
+    # InSAR colorbar (left)
     cax_insar = divider.append_axes("left", size="3%", pad=1)
     cbar_insar = plt.colorbar(
         im_insar,
@@ -373,10 +406,11 @@ def create_insar_visualization(
     cbar_insar.ax.yaxis.set_ticks_position('left')
     cbar_insar.set_label(label_insar, fontsize=14, labelpad=5)
     cbar_insar.ax.tick_params(labelsize=13)
-    cbar_insar.set_ticks([-np.pi, -np.pi/2, 0, np.pi/2, np.pi])
-    cbar_insar.set_ticklabels([r"$-\pi$", r"$-\pi/2$", "0", r"$\pi/2$", r"$\pi$"])
-    
-    # 1. Ajouter le fond satellite (Esri World Imagery)    
+    if is_wrapped is True:
+        cbar_insar.set_ticks([-np.pi, -np.pi/2, 0, np.pi/2, np.pi])
+        cbar_insar.set_ticklabels([r"$-\pi$", r"$-\pi/2$", "0", r"$\pi/2$", r"$\pi$"])
+
+    # 1. Add satellite background (Esri World Imagery)
     try:
         ctx.add_basemap(
             ax,
@@ -388,11 +422,11 @@ def create_insar_visualization(
             zoom='auto'
         )
     except Exception as e:
-        print(f"Avertissement: Impossible de charger le fond satellite: {e}")
+        print(f"Warning: Unable to load satellite background: {e}")
         ax.set_facecolor('lightgray')
-    
-    # 3. Overlay 2: Prédiction
-    print("Ajout de la prédiction...")
+
+    # 3. Overlay 2: Prediction
+    print("Adding prediction...")
     vmin_pred = np.nanmin(pred_data)
     vmax_pred = np.nanmax(pred_data)
     
@@ -401,18 +435,21 @@ def create_insar_visualization(
         pred_bounds.bottom, pred_bounds.top
     ]
     
+    cmap_pred = LinearSegmentedColormap.from_list(
+        'white_grey_black', ['#ffffff', '#808080', '#000000']
+    )
     im_pred = ax.imshow(
         pred_data,
         extent=extent_pred,
-        cmap='Reds',
+        cmap=cmap_pred,
         vmin=vmin_pred,
         vmax=vmax_pred,
         alpha=alpha_prediction,
         zorder=3,
         origin='upper'
     )
-    
-    # Ajouter contour noir autour de l'emprise de la prédiction
+
+    # Add black border around prediction extent
     # rect = Rectangle(
     #     (pred_bounds.left, pred_bounds.bottom),
     #     pred_bounds.right - pred_bounds.left,
@@ -423,8 +460,8 @@ def create_insar_visualization(
     #     zorder=4
     # )
     # ax.add_patch(rect)
-    
-    # Colorbar prédiction (droite)
+
+    # Prediction colorbar (right)
     cax_pred = divider.append_axes("right", size="3%", pad=0.15)
     cbar_pred = plt.colorbar(
         im_pred,
@@ -438,42 +475,42 @@ def create_insar_visualization(
     cbar_pred.update_ticks()
     cbar_pred.set_label('Prediction', fontsize=14, labelpad=10)
     cbar_pred.ax.tick_params(labelsize=13)
-    
-    # 4. Ajouter les fissures (shapefiles)
+
+    # 4. Add fissures (shapefiles)
     if fissures is not None and len(fissures) > 0:
-        print(f"Ajout de {len(fissures)} fissure(s)...")
-        
+        print(f"Adding {len(fissures)} fissure(s)...")
+
         for i, fissure in enumerate(fissures):
-            # Extraire les coordonnées du shapefile
+            # Extract shapefile coordinates
             if hasattr(fissure, 'exterior'):
-                # C'est un Polygon
+                # It is a Polygon
                 coords = np.array(fissure.exterior.coords)
             elif hasattr(fissure, 'coords'):
-                # C'est une LineString
+                # It is a LineString
                 coords = np.array(fissure.coords)
             else:
-                # Essayer de le traiter comme un objet shapely générique
+                # Try to handle as generic shapely object
                 try:
                     coords = np.array(fissure.coords)
                 except:
                     continue
-            
-            # Tracer la fissure
+
+            # Plot fissure
             ax.plot(
                 coords[:, 0],
                 coords[:, 1],
                 color='white',
-                linewidth=1,
+                linewidth=0.75,
                 linestyle='-',
                 zorder=5,
                 path_effects=[
-                    pe.Stroke(linewidth=3, foreground='black'),
+                    pe.Stroke(linewidth=2, foreground='black'),
                     pe.Normal()
                 ],
-                label='Fissure' if i == 0 else None  # Label uniquement pour la première
+                label='Fissure' if i == 0 else None  # Label only for the first
             )
-        
-        # Légende à l'intérieur
+
+        # Legend inside
         ax.legend(
             loc='upper left',
             framealpha=0.9,
@@ -481,12 +518,12 @@ def create_insar_visualization(
             fancybox=True,
             shadow=False
         )
-    
-    # 5. Ajouter l'échelle
-    print("Ajout de l'échelle...")
+
+    # 5. Add scale bar
+    print("Adding scale bar...")
     try:
-        # Calculer la résolution en mètres
-        pixel_size_meters = abs(insar_transform.a/insar_transform.a)  
+        # Calculate resolution in meters
+        pixel_size_meters = abs(insar_transform.a/insar_transform.a)
 
         scalebar = ScaleBar(
             pixel_size_meters,
@@ -499,47 +536,47 @@ def create_insar_visualization(
         )
         ax.add_artist(scalebar)
     except Exception as e:
-        print(f"Impossible d'ajouter l'échelle: {e}")
-    
-    # Configuration des axes
+        print(f"Unable to add scale bar: {e}")
+
+    # Configure axes
     ax.set_xlabel('Easting (m)', fontsize=14)
     ax.set_ylabel('Northing (m)', fontsize=14)
     ax.tick_params(axis='both', labelsize=14)
 
-    # Titre avec info
+    # Title with info
     #title = f"InSAR name: {insar_data_dict['interferogram']}\n"
     title = f"Satellite: {insar_data_dict['satellite']} | Eruption date: {insar_data_dict['date'].strftime('%Y-%m-%d')}"
     ax.set_title(title, fontsize=14, pad=10)
-    
-    # Configuration des limites spatiales avec zoom
+
+    # Configure spatial limits with zoom
     if fixed_extent is not None:
-        # Utiliser l'emprise fixe fournie
+        # Use provided fixed extent
         xmin, xmax, ymin, ymax = fixed_extent
     else:
-        # Comportement par défaut : utiliser l'emprise InSAR
+        # Default: use InSAR data extent
         xmin = insar_bounds.left
         xmax = insar_bounds.right
         ymin = insar_bounds.bottom
         ymax = insar_bounds.top
-    
-    # Appliquer le zoom/marge dans tous les cas
+
+    # Apply zoom/margin in all cases
     width = xmax - xmin
     height = ymax - ymin
-    
+
     margin_x = width * (zoom_factor-1)
     margin_y = height * (zoom_factor-1)
-    
+
     ax.set_xlim(xmin - margin_x, xmax + margin_x)
     ax.set_ylim(ymin - margin_y, ymax + margin_y)
-    
-    # Sauvegarder
+
+    # Save
     plt.tight_layout()
-    print(f"Sauvegarde de l'image: {output_path}")
+    print(f"Saving image: {output_path}")
     plt.savefig(output_path, dpi=dpi, bbox_inches='tight', facecolor='white')
     plt.close()
     #plt.show()
-    
-    print("Visualisation terminée!")
+
+    print("Visualization complete!")
     return None
 
 def create_visualization_from_pipeline(
@@ -554,26 +591,26 @@ def create_visualization_from_pipeline(
     zoom_factor=0.0
 ):
     """
-    Wrapper pour créer la visualisation à partir de votre pipeline
-    
+    Wrapper to create visualization from your pipeline
+
     Parameters:
     -----------
     results : list
-        La liste results de votre pipeline
+        The results list from your pipeline
     interferogram_name : str
-        Nom de l'interférogramme (ex: 'detrend_interf_deroule_finalx_10473_11475_ort_float')
+        Interferogram name (e.g., 'detrend_interf_deroule_finalx_10473_11475_ort_float')
     prediction_path : str
-        Chemin vers le TIFF de prédiction
+        Path to prediction TIFF
     output_path : str
-        Chemin de sortie
+        Output path
     """
-    # Trouver le bon élément dans results
+    # Find the right element in results
     insar_data = find_interferogram_in_results(results, interferogram_name)
-    
+
     if insar_data is None:
-        raise ValueError(f"Interférogramme '{interferogram_name}' non trouvé dans results")
+        raise ValueError(f"Interferogram '{interferogram_name}' not found in results")
     
-    # Créer la visualisation
+    # Build the visualization
     return create_insar_visualization(
         insar_data_dict=insar_data,
         prediction_path=prediction_path,
@@ -594,31 +631,31 @@ def visualize_iou(
     show_extended_metrics=True
 ):
     """
-    Visualise les masques et les métriques spatiales.
-    
+    Visualize masks and spatial metrics.
+
     Parameters:
     -----------
     iou_results : dict
-        Résultats de calculate_spatial_metrics_fissures
+        Results from calculate_spatial_metrics_fissures
     prediction_path : str
-        Chemin vers le fichier TIFF (pour l'extent)
+        Path to TIFF file (for extent)
     output_path : str
-        Chemin de sortie pour l'image
+        Output path for the image
     show_extended_metrics : bool
-        Si True, affiche 6 subplots avec plus de détails
+        If True, display 6 subplots with more details
     """
-    
-    # Lire l'extent
+
+    # Read extent
     with rasterio.open(prediction_path) as src:
         bounds = src.bounds
         extent = [bounds.left, bounds.right, bounds.bottom, bounds.top]
-    
+
     if show_extended_metrics:
-        # Version étendue avec 2 lignes de 3 subplots
+        # Extended version with 2 rows of 3 subplots
         fig, axes = plt.subplots(2, 3, figsize=figsize)
         axes = axes.flatten()
-        
-        # 1. Fissures exactes (sans buffer)
+
+        # 1. Exact fissures (no buffer)
         axes[0].imshow(
             iou_results['fissure_mask_exact'],
             extent=extent,
@@ -629,8 +666,8 @@ def visualize_iou(
         axes[0].set_title('Ground truth fissures (exact)', fontsize=12, fontweight='bold')
         axes[0].set_xlabel('Easting (m)')
         axes[0].set_ylabel('Northing (m)')
-        
-        # 2. Fissures bufferisées
+
+        # 2. Buffered fissures
         axes[1].imshow(
             iou_results['fissure_mask'],
             extent=extent,
@@ -641,8 +678,8 @@ def visualize_iou(
         axes[1].set_title(f'Buffered fissures ({iou_results["buffer_distance_m"]:.0f}m)', 
                          fontsize=12, fontweight='bold')
         axes[1].set_xlabel('Easting (m)')
-        
-        # 3. Prédictions
+
+        # 3. Predictions
         axes[2].imshow(
             iou_results['prediction_mask'],
             extent=extent,
@@ -652,7 +689,7 @@ def visualize_iou(
         )
         axes[2].set_title('Predictions', fontsize=12, fontweight='bold')
         axes[2].set_xlabel('Easting (m)')
-        
+
         # 4. Overlay intersection/union
         overlay = np.zeros_like(iou_results['union_mask'])
         overlay[iou_results['union_mask'] == 1] = 1  # Union only
@@ -668,24 +705,24 @@ def visualize_iou(
             vmin=0,
             vmax=2
         )
-        
-        # Titre avec plusieurs métriques
+
+        # Title with multiple metrics
         iou_title = (f'IoU: {iou_results["iou"]:.4f} | '
                     f'Dice: {iou_results["dice_coefficient"]:.4f}\n'
                     f'Detection rate: {iou_results["detection_rate"]:.2%}')
         axes[3].set_title(iou_title, fontsize=12, fontweight='bold')
         axes[3].set_xlabel('Easting (m)')
         axes[3].set_ylabel('Northing (m)')
-        
-        # Légende
+
+        # Legend
         from matplotlib.patches import Patch
         legend_elements = [
             Patch(facecolor='lightblue', label='Union only'),
             Patch(facecolor='green', label='Intersection')
         ]
         axes[3].legend(handles=legend_elements, loc='upper right', fontsize=10)
-        
-        # 5. Faux positifs
+
+        # 5. False positives
         axes[4].imshow(
             iou_results['false_positive_mask'],
             extent=extent,
@@ -697,11 +734,11 @@ def visualize_iou(
                    f'{iou_results["false_alarm_rate_per_km2"]:.1f} pixels/km²')
         axes[4].set_title(fp_title, fontsize=12, fontweight='bold')
         axes[4].set_xlabel('Easting (m)')
-        
-        # 6. Tableau récapitulatif des métriques
+
+        # 6. Metrics summary table
         axes[5].axis('off')
-        
-        # Préparer le texte des métriques
+
+        # Prepare metrics text
         metrics_text = [
             "=== SPATIAL METRICS SUMMARY ===\n",
             f"IoU: {iou_results['iou']:.4f}",
@@ -732,12 +769,12 @@ def visualize_iou(
                     verticalalignment='top',
                     fontfamily='monospace',
                     bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.3))
-        
+
     else:
-        # Version originale (3 subplots)
+        # Original version (3 subplots)
         fig, axes = plt.subplots(1, 3, figsize=(15, 5))
-        
-        # 1. Masque des fissures
+
+        # 1. Fissure mask
         axes[0].imshow(
             iou_results['fissure_mask'],
             extent=extent,
@@ -749,8 +786,8 @@ def visualize_iou(
                          fontsize=13)
         axes[0].set_xlabel('Easting (m)')
         axes[0].set_ylabel('Northing (m)')
-        
-        # 2. Masque des prédictions
+
+        # 2. Prediction mask
         axes[1].imshow(
             iou_results['prediction_mask'],
             extent=extent,
@@ -760,7 +797,7 @@ def visualize_iou(
         )
         axes[1].set_title('Prediction', fontsize=13)
         axes[1].set_xlabel('Easting (m)')
-        
+
         # 3. Overlay intersection/union
         overlay = np.zeros_like(iou_results['union_mask'])
         overlay[iou_results['union_mask'] == 1] = 1  # Union
@@ -776,33 +813,36 @@ def visualize_iou(
             vmin=0,
             vmax=2
         )
-        
-        # Titre avec IoU et detection rate
+
+        # Title with IoU and detection rate
         title = f'IoU: {iou_results["iou"]:.4f} | Detection: {iou_results["detection_rate"]:.2%}'
         axes[2].set_title(title, fontsize=13)
         axes[2].set_xlabel('Easting (m)')
-        
-        # Légende
+
+        # Legend
         from matplotlib.patches import Patch
         legend_elements = [
             Patch(facecolor='blue', label='Union'),
             Patch(facecolor='red', label='Intersection')
         ]
         axes[2].legend(handles=legend_elements, loc='upper right', fontsize=11)
-    
+
     plt.tight_layout()
     plt.savefig(output_path, dpi=dpi, bbox_inches='tight', facecolor='white')
     plt.close()
-    print(f"Visualisation sauvegardée: {output_path}")
+    print(f"Visualization saved: {output_path}")
     
     
 def comparative_sat(metrics_collector, list_satellites, output_path):
-    # 1. Figure pour les courbes ROC
+    # 1. Figure for ROC curves
 
     fig1, ax1 = plt.subplots(figsize=(5, 4))
-    
+
     for satellite in list_satellites:
         roc_data = metrics_collector.compute_mean_roc_curve(satellite)
+        if roc_data is None:
+            # No ROC for this satellite (CV skipped for all its blind tests)
+            continue
         ax1.plot(
             roc_data['mean_fpr'],
             roc_data['mean_tpr'],
@@ -822,7 +862,7 @@ def comparative_sat(metrics_collector, list_satellites, output_path):
     plt.savefig(roc_output_path, dpi=300, bbox_inches='tight')
     plt.close()
     
-    # 2. Figure pour les métriques comparatives
+    # 2. Figure for comparative metrics
     fig2, ax2 = plt.subplots(figsize=(6, 6))
     
     metrics_to_plot = ['f1', 'precision', 'recall', 'roc_auc']
@@ -831,9 +871,11 @@ def comparative_sat(metrics_collector, list_satellites, output_path):
     
     for i, satellite in enumerate(list_satellites):
         sat_stats = metrics_collector.compute_satellite_statistics(satellite)
-        means = [sat_stats[m]['mean'] for m in metrics_to_plot]
-        stds = [sat_stats[m]['std'] for m in metrics_to_plot]
-        
+        # A satellite whose CV was skipped for all blind tests has no
+        # classification metrics - plot 0 (with no error bar) for those.
+        means = [sat_stats[m]['mean'] if m in sat_stats else 0 for m in metrics_to_plot]
+        stds = [sat_stats[m]['std'] if m in sat_stats else 0 for m in metrics_to_plot]
+
         ax2.bar(
             x_pos + i * width,
             means,

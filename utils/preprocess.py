@@ -1,8 +1,16 @@
+import warnings
 import numpy as np
 from scipy import ndimage
 import pandas as pd
 from joblib import Parallel, delayed
 from scipy.stats import kurtosis
+
+# np.corrcoef divides by each variable's stddev; a constant tile (flat/no-signal
+# patch) has stddev=0, producing an expected NaN that is caught and replaced
+# by 0 below (spatial autocorrelation features) - silence the noisy warning.
+warnings.filterwarnings(
+    'ignore', message='invalid value encountered in divide', category=RuntimeWarning
+)
 
 ## List of functions for preprocessing
 # filter_data
@@ -49,7 +57,7 @@ def filter_data(
     # ---------- No filtering ----------
     if levels is None or len(levels) == 0:
         if verbose >= 1:
-            print("- Aucun filtrage appliqué")
+            print("- No filtering applied")
         return list(idx)
 
     # ---------- Sanity checks ----------
@@ -63,7 +71,7 @@ def filter_data(
         display_cols = list({col for level in levels for col in level})
 
     if verbose >= 1:
-        print("- Données initiales")
+        print("- Initial data")
         print(idx)
         print(meta_sel[display_cols])
 
@@ -80,14 +88,14 @@ def filter_data(
         idx_current = current.index.to_numpy()
 
         if verbose >= 1:
-            print(f"- Filtrage niveau {i} : {group_cols}")
+            print(f"- Filtering level {i}: {group_cols}")
             print(idx_current)
             print(meta.loc[idx_current, display_cols])
 
     return list(current.index)
 
 def prepare_for_cv(dataset, verbose=0):
-    """Prépare le dataset pour le cross-validation"""
+    """Prepares the dataset for cross-validation"""
     df = dataset.copy()
     
     
@@ -96,7 +104,7 @@ def prepare_for_cv(dataset, verbose=0):
     X_wrapped_context = np.stack(df['wrapped_tile_context'].values)
     X_unwrapped_context = np.stack(df['unwrapped_tile_context'].values)
 
-    # Couche cohérence (rétro-compatible : None si colonnes absentes)
+    # Coherence layer (backward-compatible: None if columns absent)
     if 'coh_tile_central' in df.columns:
         X_coh_central = np.stack(df['coh_tile_central'].values)
         X_coh_context = np.stack(df['coh_tile_context'].values)
@@ -115,7 +123,7 @@ def prepare_for_cv(dataset, verbose=0):
             print(f"  Shape X_coh_central: {X_coh_central.shape}")
             print(f"  Shape X_coh_context: {X_coh_context.shape}")
         print(f"  Shape y: {y.shape}")
-        print(f"  Nombre d'images: {len(np.unique(groups))}")
+        print(f"  Number of images: {len(np.unique(groups))}")
 
     return {
         "X_wrapped_central": X_wrapped_central, 
@@ -134,7 +142,7 @@ def compute_coherence_noise_features(tile, verbose=0):
     """
     Extract ONLY 2 noise characterization features from coherence tile.
     
-    Coherence is [0, 1] and acts as noise metric — we just want to characterize
+    Coherence is [0, 1] and acts as noise metric - we just want to characterize
     the overall noise level, not structure.
     
     Args:
@@ -154,13 +162,13 @@ def compute_coherence_noise_features(tile, verbose=0):
     # Spatial variability of coherence: indicates patchy noise (higher = more variable quality)
     features['coh_noise_variability'] = np.std(tile)
     
-    # Sévérité de la décorrélation (Seuil typique InSAR : 0.3)
+    # Decorrelation severity (Typical InSAR threshold: 0.3)
     features['coh_low_fraction']  = np.sum(tile < 0.3) / tile.size
     features['coh_high_fraction'] = np.sum(tile > 0.7) / tile.size
         
-    # --- Structure spatiale ---
-    # Distingue un gros patch contigu (lave) d'un bruit poivre-et-sel dispersé,
-    # ce que la std seule ne fait pas.
+    # --- Spatial structure ---
+    # Distinguishes a large contiguous patch (lava) from scattered salt-and-pepper noise,
+    # which std alone cannot do.
     ac = np.corrcoef(tile[:, :-1].flatten(), tile[:, 1:].flatten())[0, 1]
     features['coh_spatial_autocorr'] = ac if not np.isnan(ac) else 0
     
@@ -168,12 +176,12 @@ def compute_coherence_noise_features(tile, verbose=0):
 
 def extract_features(X, prefix='', is_wrapped=False, verbose=True, n_jobs=-1):
     """
-    Extraction des features avec parallélisation, en respectant l'ordre des données.
-    
+    Feature extraction with parallelization, preserving data order.
+
     Args:
         X: array (n_samples, height, width)
-        prefix: prefix des colonnes de features
-        is_wrapped: True=wrapped phase, False=unwrapped, 'coh'=coherence (bruit only)
+        prefix: prefix for feature columns
+        is_wrapped: True=wrapped phase, False=unwrapped, 'coh'=coherence (noise only)
         verbose: print progress
         n_jobs: parallel jobs
     """
@@ -181,14 +189,14 @@ def extract_features(X, prefix='', is_wrapped=False, verbose=True, n_jobs=-1):
     
     if verbose:
         data_type = "wrapped phase" if is_wrapped is True else ("unwrapped deformation" if is_wrapped is False else "coherence (noise only)")
-        print(f"\nExtraction des features pour {n_samples} tiles ({data_type})...")
+        print(f"\nFeature extraction for {n_samples} tiles ({data_type})...")
 
     def process_sample(i):
         if is_wrapped == 'coh':
-            # Cohérence : juste 2 features de bruit
+            # Coherence: only 2 noise features
             features = compute_coherence_noise_features(X[i])
         else:
-            # Wrapped ou unwrapped : features complètes
+            # Wrapped or unwrapped: full features
             features = compute_spatial_features_optimized(X[i], is_wrapped=is_wrapped)
         
         if prefix:
@@ -204,7 +212,7 @@ def extract_features(X, prefix='', is_wrapped=False, verbose=True, n_jobs=-1):
     X_features = df_features.values
 
     if verbose:
-        print(f"  ✓ Extraction terminée: {X_features.shape[1]} features")
+        print(f"  Extraction complete: {X_features.shape[1]} features")
 
     return X_features, feature_names
 
@@ -236,13 +244,13 @@ def compute_spatial_features_optimized(tile, is_wrapped=False):
     # Purpose: Characterize overall signal distribution
     
     if is_wrapped:
-        # Statistiques CIRCULAIRES : la phase enroulée vit sur un cercle,
-        # la moyenne/écart-type arithmétiques sont biaisés (ex : phase symétrique
-        # autour de 0 -> moyenne arithmétique ~0 quelle que soit l'amplitude).
+        # CIRCULAR STATISTICS: wrapped phase lives on a circle,
+        # arithmetic mean/std are biased (e.g., phase symmetric
+        # around 0 -> arithmetic mean ~0 regardless of amplitude).
         z = np.exp(1j * tile)
-        R = np.abs(np.mean(z))                       # longueur résultante [0, 1]
-        features['global_mean'] = np.angle(np.mean(z))          # moyenne circulaire [-π, π]
-        features['global_std']  = np.sqrt(-2 * np.log(R + 1e-8))  # écart-type circulaire
+        R = np.abs(np.mean(z))                       # resultant length [0, 1]
+        features['global_mean'] = np.angle(np.mean(z))          # circular mean [-π, π]
+        features['global_std']  = np.sqrt(-2 * np.log(R + 1e-8))  # circular standard deviation
     else:
         features['global_mean'] = np.mean(tile)
         features['global_std']  = np.std(tile)

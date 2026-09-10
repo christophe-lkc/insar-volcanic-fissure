@@ -5,7 +5,7 @@ from rasterio.transform import Affine
 from affine import Affine as AffineBase
 
 def compute_global_extent(results):
-    """Calcule l'emprise englobant tous les interférogrammes"""
+    """Computes the extent encompassing all interferograms"""
     xmin_global = float('inf')
     xmax_global = float('-inf')
     ymin_global = float('inf')
@@ -40,74 +40,74 @@ def save_tiff(path, array, transform, crs, nodata=None, dtype=None, compress="lz
         dst.write(array, 1)
 
 
-def reconstruct_raster_from_tiles(ds_test, y_predictions, output_path, 
+def reconstruct_raster_from_tiles(ds_test, y_predictions, output_path,
                                    tile_central_size=9, nodata_value=-1):
     """
-    Reconstruit une image raster complète à partir des prédictions sur tiles centrales.
-    
+    Reconstructs a complete raster image from predictions on central tiles.
+
     Parameters:
     -----------
     ds_test : DataFrame
-        DataFrame contenant les métadonnées des tiles avec colonnes:
-        - 'transform_tiles_central': transform de chaque tile centrale
-        - 'crs': système de coordonnées
+        DataFrame containing tile metadata with columns:
+        - 'transform_tiles_central': transform of each central tile
+        - 'crs': coordinate system
     y_predictions : array-like
-        Prédictions pour chaque tile centrale (même ordre que ds_test)
+        Predictions for each central tile (same order as ds_test)
     output_path : str
-        Chemin de sortie pour le fichier TIFF
+        Output path for the TIFF file
     tile_central_size : int
-        Taille de la tile centrale (défaut: 9)
+        Central tile size (default: 9)
     nodata_value : float
-        Valeur pour les pixels sans données
-    
+        Value for pixels with no data
+
     Returns:
     --------
-    dict : Informations sur l'image reconstruite
+    dict : Information on the reconstructed image
     """
     
     y_blind_sum = np.sum(y_predictions, axis=0)
     y_pred = y_blind_sum.astype(int)
     
-    # Vérifier la cohérence des données
+    # Check data consistency
     if len(y_pred) != len(ds_test):
-        raise ValueError(f"Nombre de prédictions ({len(y_pred)}) != nombre de tiles ({len(ds_test)})")
+        raise ValueError(f"Number of predictions ({len(y_pred)}) != number of tiles ({len(ds_test)})")
     
-    # Extraire les informations nécessaires
+    # Extract necessary information
     transforms = ds_test['transform_tiles_central'].values
-    crs = ds_test['crs'].iloc[0]  # Supposer même CRS pour toutes les tiles
-    
-    # Calculer les coordonnées de chaque tile
+    crs = ds_test['crs'].iloc[0]  # Assume same CRS for all tiles
+
+    # Calculate coordinates for each tile
     coords = []
     for transform in transforms:
-        # Extraire les coordonnées du coin supérieur gauche
+        # Extract coordinates of top-left corner
         if isinstance(transform, (list, tuple)):
-            # Si transform est stocké comme liste/tuple (a, b, c, d, e, f)
+            # If transform is stored as list/tuple (a, b, c, d, e, f)
             x_min = transform[2]
             y_max = transform[5]
         elif isinstance(transform, (Affine, AffineBase)):
             x_min = transform.c
             y_max = transform.f
         else:
-            # Essayer de l'utiliser directement
+            # Try using it directly
             x_min = transform[2]
             y_max = transform[5]
         
         coords.append((x_min, y_max))
     
     coords = np.array(coords)
-    
-    # Déterminer l'étendue globale de l'image
-    # Trouver les coordonnées min/max
+
+    # Determine global extent of image
+    # Find min/max coordinates
     x_min_global = coords[:, 0].min()
     y_max_global = coords[:, 1].max()
     x_max_global = coords[:, 0].max()
     y_min_global = coords[:, 1].min()
-    
-    # Calculer la résolution (pixel size) à partir du premier transform
+
+    # Calculate resolution (pixel size) from first transform
     first_transform = transforms[0]
     if isinstance(first_transform, (list, tuple)):
         pixel_width = first_transform[0]
-        pixel_height = -first_transform[4]  # Négatif car y décroît
+        pixel_height = -first_transform[4]  # Negative because y decreases
     elif isinstance(first_transform, (Affine, AffineBase)):
         pixel_width = first_transform.a
         pixel_height = -first_transform.e
@@ -115,22 +115,22 @@ def reconstruct_raster_from_tiles(ds_test, y_predictions, output_path,
         pixel_width = first_transform[0]
         pixel_height = -first_transform[4]
     
-    # Calculer les dimensions de l'image complète
-    # Ajouter tile_central_size car on doit inclure la dernière tile
+    # Calculate dimensions of complete image
+    # Add tile_central_size as we must include the last tile
     width = int(np.ceil((x_max_global - x_min_global) / pixel_width)) + tile_central_size
     height = int(np.ceil((y_max_global - y_min_global) / pixel_height)) + tile_central_size
+
+    print(f"Image reconstruction: {width}x{height} pixels")
+    print(f"Resolution: {pixel_width}x{pixel_height}")
+    print(f"Extent: X[{x_min_global}, {x_max_global}], Y[{y_min_global}, {y_max_global}]")
     
-    print(f"Reconstruction de l'image: {width}x{height} pixels")
-    print(f"Résolution: {pixel_width}x{pixel_height}")
-    print(f"Étendue: X[{x_min_global}, {x_max_global}], Y[{y_min_global}, {y_max_global}]")
-    
-    # Initialiser l'image de sortie
-    output_image = np.full((height, width), nodata_value, dtype=np.uint8)  # uint8 pour binaire
-    count_image = np.zeros((height, width), dtype=np.int32)  # Pour gérer les chevauchements
-    
-    # Remplir l'image avec les prédictions
+    # Initialize output image
+    output_image = np.full((height, width), nodata_value, dtype=np.uint8)  # uint8 for binary
+    count_image = np.zeros((height, width), dtype=np.int32)  # To handle overlaps
+
+    # Fill image with predictions
     for i, (transform, pred) in enumerate(zip(transforms, y_pred)):
-        # Calculer la position de cette tile dans l'image globale
+        # Calculate position of this tile in global image
         if isinstance(transform, (list, tuple)):
             x_tile = transform[2]
             y_tile = transform[5]
@@ -141,22 +141,22 @@ def reconstruct_raster_from_tiles(ds_test, y_predictions, output_path,
             x_tile = transform[2]
             y_tile = transform[5]
         
-        # Convertir en indices de pixels
+        # Convert to pixel indices
         col = int(np.round((x_tile - x_min_global) / pixel_width))
         row = int(np.round((y_max_global - y_tile) / pixel_height))
-        
-        # Vérifier les limites
-        if (0 <= row < height - tile_central_size and 
+
+        # Check bounds
+        if (0 <= row < height - tile_central_size and
             0 <= col < width - tile_central_size):
-            # Remplir la zone de la tile centrale avec la prédiction
+            # Fill central tile zone with prediction
             output_image[row:row+tile_central_size, col:col+tile_central_size] = pred
             count_image[row:row+tile_central_size, col:col+tile_central_size] += 1
-    
-    # Créer le transform global
+
+    # Create global transform
     global_transform = Affine(pixel_width, 0, x_min_global,
                               0, -pixel_height, y_max_global)
     
-    # Sauvegarder l'image
+    # Save the image
     save_tiff(
         path=output_path,
         array=output_image,
@@ -164,10 +164,10 @@ def reconstruct_raster_from_tiles(ds_test, y_predictions, output_path,
         crs=crs,
         nodata=nodata_value
     )
-    
-    print(f"Image sauvegardée: {output_path}")
-    
-    # Statistiques
+
+    print(f"Image saved: {output_path}")
+
+    # Statistics
     valid_pixels = np.sum(count_image > 0)
     coverage = valid_pixels / (height * width) * 100
     

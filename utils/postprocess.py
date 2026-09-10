@@ -11,15 +11,15 @@ def top_features(results, n_top=30, verbose=0):
     mean_importances = np.mean(results['feature_importances'], axis=0)
     feature_names = np.array(results['feature_names'])
     
-    # Sélection des indices
+    # Selection of indices
     if n_top == -1:
         indices = np.argsort(mean_importances)[::-1]
-        title = "TOUTES LES FEATURES"
+        title = "ALL FEATURES"
     else:
         indices = np.argsort(mean_importances)[-n_top:][::-1]
-        title = f"TOP {n_top} FEATURES LES PLUS IMPORTANTES"
+        title = f"TOP {n_top} MOST IMPORTANT FEATURES"
 
-    # Données retournées
+    # Returned data
     selected_features = feature_names[indices]
     selected_importances = mean_importances[indices]
 
@@ -42,72 +42,72 @@ def calculate_spatial_metrics_fissures(
     fissures,
     prediction_path,
     insar_meta,
-    buffer_distance=30,  # en mètres
-    prediction_threshold=None,  # None = prendre seulement les max, sinon seuil
-    pixel_size=None  # Taille du pixel en mètres (optionnel, sera calculé depuis transform si None)
+    buffer_distance=30,  # in meters
+    prediction_threshold=None,  # None = take only max, otherwise threshold
+    pixel_size=None  # Pixel size in meters (optional, will be calculated from transform if None)
 ):
     """
-    Calcule des métriques spatiales complètes entre les fissures et les prédictions.
-    
+    Computes complete spatial metrics between fissures and predictions.
+
     Parameters:
     -----------
     fissures : list
-        Liste des géométries shapely des fissures
+        List of shapely geometries of fissures
     prediction_path : str
-        Chemin vers le fichier TIFF de prédiction
+        Path to the prediction TIFF file
     insar_meta : dict
-        Métadonnées InSAR contenant 'transform', 'crs', 'shape'
+        InSAR metadata containing 'transform', 'crs', 'shape'
     buffer_distance : float
-        Distance de buffer autour des fissures en mètres
+        Buffer distance around fissures in meters
     prediction_threshold : float or None
-        Si None, prend uniquement les valeurs max des prédictions
-        Sinon, prend toutes les valeurs >= threshold
+        If None, take only max values of predictions
+        Otherwise, take all values >= threshold
     pixel_size : float or None
-        Taille du pixel en mètres (calculé automatiquement si None)
-    
+        Pixel size in meters (automatically calculated if None)
+
     Returns:
     --------
-    dict : Dictionnaire contenant toutes les métriques spatiales
+    dict: Dictionary containing all spatial metrics
     """
     
     # ========================================================================
-    # 1. LECTURE DES PRÉDICTIONS
+    # 1. READING PREDICTIONS
     # ========================================================================
-    print("Lecture des prédictions...")
+    print("Reading predictions...")
     with rasterio.open(prediction_path) as src:
         pred_data = src.read(1)
         pred_transform = src.transform
         pred_crs = src.crs
         pred_nodata = src.nodata
     
-    # Calculer la taille du pixel si non fournie
+    # Calculate pixel size if not provided
     if pixel_size is None:
-        pixel_size = abs(pred_transform[0])  # Résolution en x (mètres)
-        print(f"Taille du pixel: {pixel_size:.2f}m")
+        pixel_size = abs(pred_transform[0])  # Resolution in x (meters)
+        print(f"Pixel size: {pixel_size:.2f}m")
     
-    # Masquer les nodata
+    # Mask the nodata
     if pred_nodata is not None:
         pred_data = np.where(pred_data == pred_nodata, np.nan, pred_data)
     
     # ========================================================================
-    # 2. CRÉATION DU MASQUE DE PRÉDICTION
+    # 2. PREDICTION MASK CREATION
     # ========================================================================
-    print("Création du masque de prédiction...")
+    print("Creating prediction mask...")
     if prediction_threshold is None:
         max_value = np.nanmax(pred_data)
         prediction_mask = (pred_data == max_value).astype(np.uint8)
-        print(f"Valeur max trouvée: {max_value}, nombre de pixels: {np.sum(prediction_mask)}")
+        print(f"Maximum value found: {max_value}, pixel count: {np.sum(prediction_mask)}")
     else:
         prediction_mask = (pred_data >= prediction_threshold).astype(np.uint8)
         print(f"Pixels >= {prediction_threshold}: {np.sum(prediction_mask)}")
     
     # ========================================================================
-    # 3. BUFFERISATION ET RASTERISATION DES FISSURES
+    # 3. FISSURE BUFFERING AND RASTERIZATION
     # ========================================================================
-    print(f"Bufferisation des fissures ({buffer_distance}m)...")
+    print(f"Buffering fissures ({buffer_distance}m)...")
     buffered_fissures = [fissure.buffer(buffer_distance) for fissure in fissures]
     
-    print("Rasterisation des fissures...")
+    print("Rasterizing fissures...")
     fissure_mask = rasterize(
         [(mapping(geom), 1) for geom in buffered_fissures],
         out_shape=pred_data.shape,
@@ -116,7 +116,7 @@ def calculate_spatial_metrics_fissures(
         dtype=np.uint8
     )
     
-    # Rasteriser aussi les fissures sans buffer (ligne exacte)
+    # Also rasterize fissures without buffer (exact line)
     fissure_mask_exact = rasterize(
         [(mapping(geom), 1) for geom in fissures],
         out_shape=pred_data.shape,
@@ -125,13 +125,13 @@ def calculate_spatial_metrics_fissures(
         dtype=np.uint8
     )
     
-    print(f"Pixels de fissures bufferisées: {np.sum(fissure_mask)}")
-    print(f"Pixels de fissures exactes: {np.sum(fissure_mask_exact)}")
+    print(f"Buffered fissure pixels: {np.sum(fissure_mask)}")
+    print(f"Exact fissure pixels: {np.sum(fissure_mask_exact)}")
     
     # ========================================================================
-    # 4. MÉTRIQUES BASIQUES (IoU)
+    # 4. BASIC METRICS (IoU)
     # ========================================================================
-    print("\n=== Calcul des métriques basiques ===")
+    print("\n=== Computing basic metrics ===")
     intersection = np.logical_and(fissure_mask == 1, prediction_mask == 1)
     union = np.logical_or(fissure_mask == 1, prediction_mask == 1)
     
@@ -149,15 +149,15 @@ def calculate_spatial_metrics_fissures(
     print(f"Dice coefficient: {dice:.4f} ({dice*100:.2f}%)")
     
     # ========================================================================
-    # 5. DÉTECTION PAR SEGMENT DE FISSURE
+    # 5. DETECTION BY FISSURE SEGMENT
     # ========================================================================
-    print("\n=== Analyse par segment de fissure ===")
+    print("\n=== Analysis by fissure segment ===")
     detected_fissures = 0
     total_fissures = len(fissures)
     fissure_detection_details = []
     
     for idx, fissure in enumerate(fissures):
-        # Rasteriser cette fissure individuellement
+        # Rasterize this fissure individually
         single_fissure_mask = rasterize(
             [(mapping(fissure.buffer(buffer_distance)), 1)],
             out_shape=pred_data.shape,
@@ -166,7 +166,7 @@ def calculate_spatial_metrics_fissures(
             dtype=np.uint8
         )
         
-        # Vérifier si au moins un pixel de prédiction touche cette fissure
+        # Check if at least one prediction pixel touches this fissure
         overlap = np.logical_and(single_fissure_mask == 1, prediction_mask == 1)
         is_detected = np.sum(overlap) > 0
         
@@ -181,14 +181,14 @@ def calculate_spatial_metrics_fissures(
         })
     
     detection_rate = detected_fissures / total_fissures if total_fissures > 0 else 0.0
-    print(f"Taux de détection: {detection_rate:.4f} ({detected_fissures}/{total_fissures} fissures détectées)")
+    print(f"Detection rate: {detection_rate:.4f} ({detected_fissures}/{total_fissures} fissures detected)")
     
     # ========================================================================
-    # 6. DISTANCES MOYENNES (Mean Distance Metrics)
+    # 6. MEAN DISTANCES (Mean Distance Metrics)
     # ========================================================================
-    print("\n=== Calcul des distances ===")
+    print("\n=== Computing distances ===")
     
-    # Distance transform pour les fissures et prédictions
+    # Distance transform for fissures and predictions
     dist_to_fissure = distance_transform_edt(1 - fissure_mask_exact) * pixel_size
     dist_to_prediction = distance_transform_edt(1 - prediction_mask) * pixel_size
     
@@ -212,19 +212,19 @@ def calculate_spatial_metrics_fissures(
         mean_dist_fissure_to_pred = np.inf
         median_dist_fissure_to_pred = np.inf
     
-    print(f"Distance moyenne prédiction → fissure: {mean_dist_pred_to_fissure:.2f}m (médiane: {median_dist_pred_to_fissure:.2f}m)")
-    print(f"Distance moyenne fissure → prédiction: {mean_dist_fissure_to_pred:.2f}m (médiane: {median_dist_fissure_to_pred:.2f}m)")
+    print(f"Mean distance prediction → fissure: {mean_dist_pred_to_fissure:.2f}m (median: {median_dist_pred_to_fissure:.2f}m)")
+    print(f"Mean distance fissure → prediction: {mean_dist_fissure_to_pred:.2f}m (median: {median_dist_fissure_to_pred:.2f}m)")
     
     # ========================================================================
     # 7. HAUSDORFF DISTANCE
     # ========================================================================
-    print("\n=== Distance de Hausdorff ===")
+    print("\n=== Hausdorff Distance ===")
     
     if prediction_pixels > 0 and fissure_pixels > 0:
         pred_coords = np.argwhere(prediction_mask == 1) * pixel_size
         fissure_coords = np.argwhere(fissure_mask_exact == 1) * pixel_size
         
-        # Sous-échantillonnage si trop de points (pour performances)
+        # Subsampling if too many points (for performance)
         max_points = 5000
         if len(pred_coords) > max_points:
             pred_coords = pred_coords[np.random.choice(len(pred_coords), max_points, replace=False)]
@@ -235,41 +235,41 @@ def calculate_spatial_metrics_fissures(
             directed_hausdorff(pred_coords, fissure_coords)[0],
             directed_hausdorff(fissure_coords, pred_coords)[0]
         )
-        print(f"Distance de Hausdorff: {hausdorff_dist:.2f}m")
+        print(f"Hausdorff distance: {hausdorff_dist:.2f}m")
     else:
         hausdorff_dist = np.inf
-        print("Distance de Hausdorff: Non calculable (masque vide)")
+        print("Hausdorff distance: Not computable (empty mask)")
     
     # ========================================================================
-    # 8. FAUX POSITIFS SPATIAUX (False Alarm Density)
+    # 8. SPATIAL FALSE POSITIVES (False Alarm Density)
     # ========================================================================
-    print("\n=== Analyse des faux positifs ===")
+    print("\n=== Analysis of false positives ===")
     
     false_positives = np.logical_and(prediction_mask == 1, fissure_mask == 0)
     false_positive_count = np.sum(false_positives)
     
-    # Calculer l'aire totale en km²
+    # Calculate total area in km²
     total_area_km2 = (pred_data.shape[0] * pred_data.shape[1] * pixel_size * pixel_size) / 1e6
     false_alarm_rate_per_km2 = false_positive_count / total_area_km2 if total_area_km2 > 0 else 0.0
     
-    print(f"Faux positifs: {false_positive_count} pixels ({false_positive_count * pixel_size * pixel_size / 1e6:.4f} km²)")
-    print(f"Taux de fausses alarmes: {false_alarm_rate_per_km2:.2f} pixels/km²")
+    print(f"False positives: {false_positive_count} pixels ({false_positive_count * pixel_size * pixel_size / 1e6:.4f} km²)")
+    print(f"False alarm rate: {false_alarm_rate_per_km2:.2f} pixels/km²")
     
     # ========================================================================
     # 9. CONNECTED COMPONENTS ANALYSIS
     # ========================================================================
-    print("\n=== Analyse des composantes connexes ===")
+    print("\n=== Connected components analysis ===")
     
-    # Étiqueter les composantes connexes des prédictions
+    # Label connected components of predictions
     labeled_predictions, num_pred_components = label(prediction_mask)
-    
-    # Étiqueter les composantes connexes des fissures
+
+    # Label connected components of fissures
     labeled_fissures, num_fissure_components = label(fissure_mask_exact)
     
-    print(f"Nombre de composantes de prédiction: {num_pred_components}")
-    print(f"Nombre de composantes de fissures réelles: {num_fissure_components}")
+    print(f"Number of prediction components: {num_pred_components}")
+    print(f"Number of real fissure components: {num_fissure_components}")
     
-    # Analyser quelles composantes de prédiction touchent des fissures
+    # Analyze which prediction components touch fissures
     pred_components_touching_fissures = 0
     for comp_id in range(1, num_pred_components + 1):
         comp_mask = (labeled_predictions == comp_id)
@@ -277,69 +277,69 @@ def calculate_spatial_metrics_fissures(
             pred_components_touching_fissures += 1
     
     component_precision = pred_components_touching_fissures / num_pred_components if num_pred_components > 0 else 0.0
-    print(f"Précision par composante: {component_precision:.4f} ({pred_components_touching_fissures}/{num_pred_components})")
+    print(f"Component precision: {component_precision:.4f} ({pred_components_touching_fissures}/{num_pred_components})")
     
     # ========================================================================
-    # 10. ASSEMBLY DES RÉSULTATS
+    # 10. ASSEMBLY OF RESULTS
     # ========================================================================
     results = {
-        # Métriques basiques
+        # Basic metrics
         'iou': iou,
         'dice_coefficient': dice,
         'intersection_pixels': intersection_count,
         'union_pixels': union_count,
         'fissure_pixels': fissure_pixels,
         'prediction_pixels': prediction_pixels,
-        
-        # Détection par segment
+
+        # Detection by segment
         'detection_rate': detection_rate,
         'detected_fissures': detected_fissures,
         'total_fissures': total_fissures,
         'fissure_detection_details': fissure_detection_details,
-        
-        # Métriques de distance
+
+        # Distance metrics
         'mean_distance_pred_to_fissure_m': mean_dist_pred_to_fissure,
         'median_distance_pred_to_fissure_m': median_dist_pred_to_fissure,
         'mean_distance_fissure_to_pred_m': mean_dist_fissure_to_pred,
         'median_distance_fissure_to_pred_m': median_dist_fissure_to_pred,
         'hausdorff_distance_m': hausdorff_dist,
-        
-        # Faux positifs
+
+        # False positives
         'false_positive_pixels': false_positive_count,
         'false_alarm_rate_per_km2': false_alarm_rate_per_km2,
         'total_area_km2': total_area_km2,
-        
-        # Composantes connexes
+
+        # Connected components
         'num_prediction_components': num_pred_components,
         'num_fissure_components': num_fissure_components,
         'component_precision': component_precision,
-        
-        # Masques pour visualisation
+
+        # Masks for visualization
         'fissure_mask': fissure_mask,
         'fissure_mask_exact': fissure_mask_exact,
         'prediction_mask': prediction_mask,
         'intersection_mask': intersection.astype(np.uint8),
         'union_mask': union.astype(np.uint8),
         'false_positive_mask': false_positives.astype(np.uint8),
-        
-        # Paramètres
+
+        # Parameters
         'buffer_distance_m': buffer_distance,
         'pixel_size_m': pixel_size,
         'prediction_threshold': prediction_threshold
     }
     
     # ========================================================================
-    # RÉSUMÉ FINAL
+    # FINAL SUMMARY
     # ========================================================================
     print("\n" + "="*60)
-    print("RÉSUMÉ DES MÉTRIQUES SPATIALES")
+    print("SUMMARY OF SPATIAL METRICS")
     print("="*60)
     print(f"IoU: {iou:.4f} | Dice: {dice:.4f}")
-    print(f"Taux de détection: {detection_rate:.2%} ({detected_fissures}/{total_fissures})")
-    print(f"Distance moy. pred→fissure: {mean_dist_pred_to_fissure:.1f}m")
-    print(f"Distance moy. fissure→pred: {mean_dist_fissure_to_pred:.1f}m")
-    print(f"Fausses alarmes: {false_alarm_rate_per_km2:.1f} pixels/km²")
-    print(f"Précision par composante: {component_precision:.2%}")
+    print(f"Detection rate: {detection_rate:.2%} ({detected_fissures}/{total_fissures})")
+    print(f"Mean distance pred→fissure: {mean_dist_pred_to_fissure:.1f}m")
+    print(f"Mean distance fissure→pred: {mean_dist_fissure_to_pred:.1f}m")
+    print(f"False alarms: {false_alarm_rate_per_km2:.1f} pixels/km²")
+    print(f"Component precision: {component_precision:.2%}")
     print("="*60 + "\n")
     
     return results
